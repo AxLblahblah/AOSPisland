@@ -802,9 +802,74 @@ object SystemUiIsland {
     /**
      * Fallback for ROMs where the recording pill is supplied by a dedicated screen-recording
      * view-model rather than the aggregate ongoing-chip model. Only suppress boolean getters
-     * whose names explicitly describe visibility/showing of a recording chip; leave recorder
-     * service/state and stop actions untouched.
+    /** Weak ref to SystemUI's RecordingController, captured at startCountdown/updateState; used by the island Stop action. */
+    private var recordController: java.lang.ref.WeakReference<Any>? = null
+
+    /**
+     * Drive the island's recording activity straight from SystemUI's RecordingController so it mirrors the
+     * native pill from the countdown onward, with the system's true capture start time, instead of waiting
+     * for the recorder notification. The notification heuristic stays as the fallback for unhooked ROMs.
      */
+    fun hookScreenRecordStart(cl: ClassLoader) {
+        try {
+            val ctrlCls = XposedHelpers.findClassIfExists("com.android.systemui.screenrecord.RecordingController", cl)
+            if (ctrlCls == null) {
+                XposedBridge.log("AOSPIsland: RecordingController not found; recording stays notification-driven")
+                return
+            }
+            XposedBridge.hookAllMethods(ctrlCls, "startCountdown", object : XC_MethodHook() {
+                override fun afterHookedMethod(p: MethodHookParam) {
+                    val c = p.thisObject ?: return
+                    recordController = java.lang.ref.WeakReference(c)
+                    main.post { try { runtime?.notifications?.systemRecordingCountdown() } catch (ignored: Throwable) { } }
+                }
+            })
+            for (name in arrayOf("cancelCountdown", "cancelRecording")) {
+                XposedBridge.hookAllMethods(ctrlCls, name, object : XC_MethodHook() {
+                    override fun afterHookedMethod(p: MethodHookParam) {
+                        if (isControllerRecording(p.thisObject)) return
+                        main.post { try { runtime?.notifications?.finishRecording() } catch (ignored: Throwable) { } }
+                    }
+                })
+            }
+            XposedBridge.hookAllMethods(ctrlCls, "updateState", object : XC_MethodHook() {
+                override fun afterHookedMethod(p: MethodHookParam) {
+                    val rec = p.args.firstOrNull() as? Boolean ?: return
+                    val c = p.thisObject ?: return
+                    if (rec) {
+                        recordController = java.lang.ref.WeakReference(c)
+                        main.post {
+                            try {
+                                val n = runtime?.notifications ?: return@post
+                                n.systemRecordStop = { stopRecordingViaController() }
+                                n.systemRecordingStarted(android.os.SystemClock.elapsedRealtime())
+                            } catch (ignored: Throwable) { }
+                        }
+                    } else {
+                        main.post { try { runtime?.notifications?.finishRecording() } catch (ignored: Throwable) { } }
+                    }
+                }
+            })
+            XposedBridge.log("AOSPIsland: RecordingController state hooks installed (island mirrors the system pill)")
+        } catch (t: Throwable) { XposedBridge.log("AOSPIsland: record start hook failed: $t") }
+    }
+
+    private fun isControllerRecording(controller: Any?): Boolean = try {
+        controller != null && XposedHelpers.callMethod(controller, "isRecording") as? Boolean == true
+    } catch (ignored: Throwable) { false }
+
+    /** Route the island's Stop into SystemUI's own stopRecording() (int and no-arg variants across builds). */
+    private fun stopRecordingViaController(): Boolean {
+        val c = recordController?.get() ?: return false
+        return try {
+            val m = c.javaClass.methods.firstOrNull { it.name == "stopRecording" } ?: return false
+            m.isAccessible = true
+            if (m.parameterTypes.size >= 1 && m.parameterTypes[0] == Int::class.javaPrimitiveType) m.invoke(c, 0)
+            else m.invoke(c)
+            true
+        } catch (t: Throwable) { XposedBridge.log("AOSPIsland: controller stopRecording failed: $t"); false }
+    }
+
     /** Remove a completed recording from the island when SystemUI runs its actual stop action. */
     fun hookScreenRecordStop(cl: ClassLoader) {
         try {
@@ -868,6 +933,11 @@ object SystemUiIsland {
         XposedBridge.log("AOSPIsland: recorder lifecycle stop hooks=$hooked")
     }
 
+    /** Fallback for ROMs where the recording pill is supplied by a dedicated screen-recording
+     * view-model rather than the aggregate ongoing-chip model. Only suppress boolean getters
+     * whose names explicitly describe visibility/showing of a recording chip; leave recorder
+     * service/state and stop actions untouched.
+     */
     fun hookScreenRecordingChipViewModel(cl: ClassLoader) {
         val candidates = listOf(
             "com.android.systemui.statusbar.quickactions.screenrecord.ui.viewmodel.LargeScreenRecordingChipViewModel",

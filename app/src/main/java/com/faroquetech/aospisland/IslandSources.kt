@@ -596,6 +596,11 @@ object LsposedNotif {
 // Notifications: calls, timers / stopwatch / navigation, Android 16 promoted-ongoing "Live Updates"
 // =========================================================================================================
 
+// Recording phases reported by the SystemUI RecordingController hook.
+private const val RECORD_IDLE = 0
+private const val RECORD_COUNTDOWN = 1
+private const val RECORD_ACTIVE = 2
+
 class NotificationSource(private val ctx: Context, private val config: () -> IslandConfig, private val sink: (List<IslandActivity>) -> Unit) {
     private val handler = Handler(Looper.getMainLooper())
     private val active = LinkedHashMap<String, StatusBarNotification>()
@@ -611,6 +616,24 @@ class NotificationSource(private val ctx: Context, private val config: () -> Isl
     @Volatile var onChipState: (() -> Unit)? = null
     /** Called on the main thread whenever the notification feed changed (debounced), e.g. so media can be re-checked. */
     @Volatile var onFeedChanged: (() -> Unit)? = null
+
+    // Recording state fed straight from SystemUI's RecordingController hook (system mode). It is the
+    // source of truth: the pill shows at countdown start with the system's real capture start time,
+    // and the notification-derived recording entry is only a fallback for unhooked ROMs.
+    @Volatile private var systemRecordPhase: Int = RECORD_IDLE
+    @Volatile private var systemRecordBase: Long = 0L
+    /** Stops the recording through SystemUI's own RecordingController; null when the hook could not capture it. */
+    @Volatile var systemRecordStop: (() -> Unit)? = null
+
+    /** The SystemUI hook saw the record countdown start; mirror the native pill immediately. */
+    fun systemRecordingCountdown() { systemRecordPhase = RECORD_COUNTDOWN; schedule() }
+
+    /** The SystemUI hook saw the capture actually begin, with its true elapsedRealtime start time. */
+    fun systemRecordingStarted(startElapsedRealtime: Long) {
+        systemRecordBase = startElapsedRealtime
+        systemRecordPhase = RECORD_ACTIVE
+        schedule()
+    }
 
     fun reset(arr: Array<StatusBarNotification>?) {
         synchronized(active) {
@@ -641,6 +664,8 @@ class NotificationSource(private val ctx: Context, private val config: () -> Isl
 
     /** Called from SystemUI's real stopRecording() action; does not touch the recorder service or notification. */
     fun finishRecording() {
+        systemRecordPhase = RECORD_IDLE
+        systemRecordStop = null
         synchronized(active) {
             active.values.filter { isSystemRecording(it) }.forEach { completedRecordKeys.add(it.key) }
         }
@@ -691,19 +716,52 @@ class NotificationSource(private val ctx: Context, private val config: () -> Isl
         try { onFeedChanged?.invoke() } catch (_: Throwable) { }
     }
 
+    private fun systemRecordActivity(cfg: IslandConfig): IslandActivity? {
+        if (!cfg.showRecord) return null
+        return when (systemRecordPhase) {
+            RECORD_COUNTDOWN -> IslandActivity(
+                id = "record:system", kind = Kind.RECORD, priority = 95,
+                title = "Screen recording", subtitle = "Starting…", accent = RED,
+            )
+            RECORD_ACTIVE -> IslandActivity(
+                id = "record:system", kind = Kind.RECORD, priority = 95,
+                title = "Screen recording", subtitle = "Recording", accent = RED, hasChrono = true,
+                chronoBase = if (systemRecordBase > 0L) systemRecordBase else SystemClock.elapsedRealtime(),
+                actions = listOf(ActivityAction(ActionKind.CUSTOM, "Stop") { stopSystemRecording() }),
+            )
+            else -> null
+        }
+    }
+
+    /** Stop through the hooked controller; fall back to the recording notification's own stop action. */
+    private fun stopSystemRecording() {
+        val direct = systemRecordStop
+        if (direct != null) { try { direct() } catch (ignored: Throwable) { }; return }
+        val sbn = synchronized(active) {
+            active.values.filter { isSystemRecording(it) && hasStopAction(it.notification) }.maxByOrNull { it.postTime }
+        }
+        val pi = sbn?.notification?.actions?.firstOrNull {
+            it.title?.toString()?.contains("stop", true) == true
+        }?.actionIntent
+        try { pi?.send() } catch (ignored: Throwable) { }
+    }
+
     private fun rebuild() {
         val cfg = config()
         val snapshot = synchronized(active) { active.values.toList() }
         val out = ArrayList<IslandActivity>()
         val live = ArrayList<Pair<Long, IslandActivity>>()
+        val systemRec = systemRecordActivity(cfg)
         for (sbn in snapshot) {
             try {
                 val completed = synchronized(active) { sbn.key in completedRecordKeys }
                 if (completed) continue
+                if (systemRec != null && isSystemRecording(sbn)) continue
                 val a = convert(sbn, cfg) ?: continue
                 if (a.kind == Kind.CALL) out.add(a) else live.add(sbn.postTime to a)
             } catch (ignored: Throwable) { }
         }
+        if (systemRec != null) live.add(SystemClock.elapsedRealtime() to systemRec)
         out.addAll(live.sortedByDescending { it.first }.take(3).map { it.second })
         val oldCall = hasCall; val oldRec = hasRecord
         hasCall = out.any { it.kind == Kind.CALL }
