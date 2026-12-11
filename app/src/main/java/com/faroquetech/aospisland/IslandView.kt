@@ -55,7 +55,7 @@ class IslandView(context: Context) : ViewGroup(context) {
             refreshMonet()
             val rp = rawPrimary
             // style / visualizer changes re-skin the surface and accents; rebind from the raw activities or rebuild cards
-            val vizChanged = old.showVisualizer != v.showVisualizer || old.realtimeVisualizer != v.realtimeVisualizer || old.visualizerDp != v.visualizerDp
+            val vizChanged = old.showVisualizer != v.showVisualizer || old.realtimeVisualizer != v.realtimeVisualizer || old.visualizerDp != v.visualizerDp || old.visualizerTopPadDp != v.visualizerTopPadDp
             if ((old.islandStyle != v.islandStyle || vizChanged)) {
                 if (vizChanged) { card?.let { endInput(); removeView(it) }; card = null; cardFamily = -2 }
                 if (rp != null) bind(rp, rawExtras) else applyTargets()
@@ -360,7 +360,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         card = null; cardFamily = fam
         val act: (ActivityAction) -> Unit = { a -> onAction?.invoke(a) }
         card = when (fam) {
-            0 -> MediaCard(context, act, showViz = config.showVisualizer, vizDp = config.visualizerDp.coerceIn(10, 48), realtime = config.realtimeVisualizer)
+            0 -> MediaCard(context, act, showViz = config.showVisualizer, vizDp = config.visualizerDp.coerceIn(10, 48), realtime = config.realtimeVisualizer, vizPadDp = config.visualizerTopPadDp.coerceIn(0, 24))
             1 -> CallCard(context, act); 2 -> LiveCard(context, act); else -> null
         }
         card?.let { c -> c.onInput = { on -> inputMode = on; onInputMode?.invoke(on) }; addView(c, 0) }
@@ -377,9 +377,9 @@ class IslandView(context: Context) : ViewGroup(context) {
         // trailing
         val now = SystemClock.elapsedRealtime()
         trailW = when {
-            p.kind == Kind.MEDIA && config.showVisualizer -> { trail.setWave(p.accent, p.playing, config.realtimeVisualizer, (config.visualizerDp.coerceIn(10, 48)) / 22f); dp(config.visualizerDp.coerceIn(10, 48)) }
+            p.kind == Kind.MEDIA && config.showVisualizer -> { trail.setWave(p.accent, p.playing, config.realtimeVisualizer, (config.visualizerDp.coerceIn(10, 48)) / 22f, dp(config.visualizerTopPadDp.coerceIn(0, 24))); dp(config.visualizerDp.coerceIn(10, 48)) }
             p.kind == Kind.MEDIA -> { trail.setNone(); dp(4) }
-            p.kind == Kind.CALL && p.ringing -> { trail.setWave(p.accent, true); dp(22) }
+            p.kind == Kind.CALL -> { trail.setWave(p.accent, true, config.realtimeVisualizer, 1f, dp(config.visualizerTopPadDp.coerceIn(0, 24))); dp(22) }
             p.hasChrono -> { val t = chronoText(p, now); trail.setText(t, legible(p.accent)); ceilW(max(trail.textWidth(t), trail.textWidth("00:00"))) }
             p.indeterminateProgress -> { trail.setRing(0f, p.accent, true); dp(22) }
             p.progress >= 0f -> { trail.setRing(p.progress, p.accent); dp(22) }
@@ -528,7 +528,7 @@ class IslandView(context: Context) : ViewGroup(context) {
             val p = primary
             if (p == null || !isAttachedToWindow) return
             val now = SystemClock.elapsedRealtime()
-            if (p.hasChrono && !(p.kind == Kind.CALL && p.ringing)) trail.setText(chronoText(p, now), legible(p.accent))
+            if (p.hasChrono && p.kind != Kind.CALL) trail.setText(chronoText(p, now), legible(p.accent))
             if (sP.value > 0.02f) card?.tick(p, now)
             postDelayed(this, 500)
         }
@@ -574,7 +574,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         }
         // the secondary bubble is only shown next to the compact pill; it fades out while the card is open
         sBs.forEachIndexed { i, sp -> sp.target = if (i < extras.size && !hidden && !expanded) 1f else 0f }
-        sOv.target = if (extras.size > BUBBLES_BEFORE_STACK) 1f else 0f
+        sOv.target = if (extras.size > BUBBLES_BEFORE_STACK || (config.stackIcons && extras.size > 1)) 1f else 0f
         if (!hidden && visibility != VISIBLE) visibility = VISIBLE
         syncWindow(false)
         kick()

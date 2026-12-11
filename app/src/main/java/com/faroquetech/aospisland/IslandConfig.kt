@@ -28,6 +28,8 @@ data class IslandConfig(
     val realtimeVisualizer: Boolean = false,
     /** Width of the media visualizer in dp (also scales its bar amplitude in the compact pill). */
     val visualizerDp: Int = 22,
+    /** Extra space above the visualizer bars: pushes the bars down inside the pill / media card (0..24 dp). */
+    val visualizerTopPadDp: Int = 0,
     val widthTrimDp: Int = 0,
     val heightTrimDp: Int = 0,
     /** Width of the expanded card. */
@@ -71,6 +73,8 @@ data class IslandConfig(
     val liveApps: Set<String> = emptySet(),
     /** Activities visible at once: the main pill plus (n - 1) small bubbles to its left. */
     val maxActivities: Int = 3,
+    /** Tuck the activity bubbles into a stacked row instead of showing them side by side. */
+    val stackIcons: Boolean = false,
 ) {
     companion object {
         /** Shown in the app status and in the SystemUI hook log, to verify which build is really running. */
@@ -101,7 +105,8 @@ data class IslandConfig(
                 yOffsetDp = i("yOffsetDp", d.yOffsetDp), xOffsetDp = i("xOffsetDp", d.xOffsetDp).coerceIn(-150, 150),
                 amoledBorder = b("amoledBorder", d.amoledBorder),
                 showVisualizer = b("showVisualizer", d.showVisualizer), realtimeVisualizer = b("realtimeVisualizer", d.realtimeVisualizer),
-                visualizerDp = i("visualizerDp", d.visualizerDp).coerceIn(10, 48), widthTrimDp = i("widthTrimDp", d.widthTrimDp),
+                visualizerDp = i("visualizerDp", d.visualizerDp).coerceIn(10, 48), visualizerTopPadDp = i("visualizerTopPadDp", d.visualizerTopPadDp).coerceIn(0, 24),
+                widthTrimDp = i("widthTrimDp", d.widthTrimDp),
                 heightTrimDp = i("heightTrimDp", d.heightTrimDp), cardWidthDp = i("cardWidthDp", d.cardWidthDp), tapExpands = b("tapExpands", d.tapExpands),
                 manualCutout = b("manualCutout", d.manualCutout),
                 cutoutWdp = i("cutoutWdp", d.cutoutWdp), cutoutHdp = i("cutoutHdp", d.cutoutHdp), cutoutTopDp = i("cutoutTopDp", d.cutoutTopDp),
@@ -114,7 +119,7 @@ data class IslandConfig(
                 hideInLandscape = b("hideInLandscape", d.hideInLandscape), hideInFullscreen = b("hideInFullscreen", d.hideInFullscreen),
                 startOnBoot = b("startOnBoot", d.startOnBoot),
                 windowType = i("windowType", d.windowType),
-                maxActivities = i("maxActivities", d.maxActivities).coerceIn(2, 5),
+                maxActivities = i("maxActivities", d.maxActivities).coerceIn(2, 5), stackIcons = b("stackIcons", d.stackIcons),
                 liveApps = (m["liveApps"] as? Collection<*>)?.filterIsInstance<String>()?.toSet() ?: d.liveApps,
             )
         }

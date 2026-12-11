@@ -145,13 +145,15 @@ class TrailView(context: Context) : View(context) {
     var realtime = false
     /** Scales the visualizer bar height (visualizer size setting). */
     var scale = 1f
+    /** Extra top offset (px) that pushes the wave bars down inside the view (visualizer top padding setting). */
+    var topPad = 0f
 
     fun textWidth(t: String): Float = textPaint.measureText(t)
     /** [t] shortened with an ellipsis only when it is wider than [maxPx]. */
     fun fit(t: String, maxPx: Float): String =
         if (textPaint.measureText(t) <= maxPx) t else android.text.TextUtils.ellipsize(t, android.text.TextPaint(textPaint), maxPx, android.text.TextUtils.TruncateAt.END).toString()
     fun setNone() { mode = Mode.NONE; invalidate() }
-    fun setWave(col: Int, isPlaying: Boolean, realtimeOn: Boolean = false, scaleF: Float = 1f) { mode = Mode.WAVE; color = col; playing = isPlaying; realtime = realtimeOn; scale = scaleF; invalidate() }
+    fun setWave(col: Int, isPlaying: Boolean, realtimeOn: Boolean = false, scaleF: Float = 1f, padPx: Float = 0f) { mode = Mode.WAVE; color = col; playing = isPlaying; realtime = realtimeOn; scale = scaleF; topPad = padPx; invalidate() }
     fun setText(t: String, col: Int) { mode = Mode.TEXT; text = t; color = col; invalidate() }
     fun setRing(pr: Float, col: Int, isIndeterminate: Boolean = false) { mode = Mode.RING; progress = pr.coerceIn(0f, 1f); color = col; indeterminate = isIndeterminate; invalidate() }
 
@@ -183,7 +185,8 @@ class TrailView(context: Context) : View(context) {
                         else -> 0.28f + 0.72f * (0.5f + 0.5f * sin(t * speeds[i] + phase[i]))
                     }
                     val bh = max(bw, (h * amp).coerceAtMost(h)); val x = i * bw * 2f
-                    rect.set(x, h / 2f - bh / 2f, x + bw, h / 2f + bh / 2f); c.drawRoundRect(rect, bw / 2f, bw / 2f, p)
+                    val cy = (h / 2f + topPad).coerceIn(bh / 2f, h - bh / 2f)
+                    rect.set(x, cy - bh / 2f, x + bw, cy + bh / 2f); c.drawRoundRect(rect, bw / 2f, bw / 2f, p)
                 }
                 if (playing && isShown) {
                     if (realtime) VisualizerEngine.kick()

@@ -6,18 +6,19 @@ import android.os.SystemClock
 
 /**
  * Real-time audio visualizer: captures the device's output mix FFT and exposes 5 band amplitudes (0..1).
- * Needs RECORD_AUDIO + MODIFY_AUDIO_SETTINGS; unavailable combos (or denied permission) set [failed] and
- * every user falls back to the fake animated bars. The session idles out on its own after 8 s without a kick.
+ * Needs RECORD_AUDIO; unavailable combos (or a not-yet-granted permission) back off for 15 s and then retry,
+ * so the bars recover automatically once capture becomes possible (e.g. after granting mic access).
+ * The session idles out on its own after 8 s without a kick.
  */
 object VisualizerEngine {
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var viz: android.media.audiofx.Visualizer? = null
-    @Volatile private var failed = false
+    @Volatile private var failedUntil = 0L
     @Volatile private var lastKick = 0L
     @Volatile private var amps: FloatArray? = null
     const val BANDS = 5
 
-    fun available() = !failed
+    fun available() = SystemClock.uptimeMillis() >= failedUntil
 
     /** Latest 5-band amplitudes, written into [out]; false when there is no live data this frame. */
     fun bands(out: FloatArray): Boolean {
@@ -28,7 +29,7 @@ object VisualizerEngine {
 
     /** Kept called from drawing code while playing wave bars are visible; starts the capture on first use. */
     fun kick() {
-        if (failed) return
+        if (SystemClock.uptimeMillis() < failedUntil) return
         lastKick = SystemClock.uptimeMillis()
         synchronized(this) {
             if (viz == null) try {
@@ -58,7 +59,7 @@ object VisualizerEngine {
                 v.enabled = true
                 viz = v
             } catch (_: Throwable) {
-                failed = true; viz = null
+                failedUntil = SystemClock.uptimeMillis() + 15000; viz = null
             }
         }
         main.removeCallbacks(idleStop)
