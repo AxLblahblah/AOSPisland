@@ -21,7 +21,7 @@ class IslandSettingsProvider : ContentProvider() {
             "get" -> IslandConfig.toBundle(IslandConfig.prefs(ctx).all)
             "hello" -> {
                 val sp = ctx.getSharedPreferences(STATUS, 0)
-                sp.edit().putLong("lastSeen", System.currentTimeMillis()).apply()
+                sp.edit().putLong("lastSeen", System.currentTimeMillis()).putString("lastMsg", arg ?: "").apply()
                 Bundle.EMPTY
             }
             // SystemUI asks this app to place a call (SystemUI itself has no call permission)

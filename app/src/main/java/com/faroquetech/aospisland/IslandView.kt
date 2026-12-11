@@ -50,12 +50,16 @@ class IslandView(context: Context) : ViewGroup(context) {
 
     var config = IslandConfig()
         set(v) {
-            val oldStyle = field.islandStyle
+            val old = field
             field = v; configureSprings()
             refreshMonet()
             val rp = rawPrimary
-            // switching style re-skins the accents (Material You) and the Adaptive surface, so rebind from the raw activities
-            if (oldStyle != v.islandStyle && rp != null) bind(rp, rawExtras) else applyTargets()
+            // style / visualizer changes re-skin the surface and accents; rebind from the raw activities or rebuild cards
+            val vizChanged = old.showVisualizer != v.showVisualizer || old.realtimeVisualizer != v.realtimeVisualizer || old.visualizerDp != v.visualizerDp || old.visualizerTopPadDp != v.visualizerTopPadDp
+            if ((old.islandStyle != v.islandStyle || vizChanged)) {
+                if (vizChanged) { card?.let { endInput(); removeView(it) }; card = null; cardFamily = -2 }
+                if (rp != null) bind(rp, rawExtras) else applyTargets()
+            } else applyTargets()
             retintSurface(false)
             invalidate()
         }
@@ -232,6 +236,11 @@ class IslandView(context: Context) : ViewGroup(context) {
         }
         if (style != 1 && style != 2) {
             paint.alpha = (255 * al).toInt(); c.drawRoundRect(l, t, r, b, rad, rad, paint); paint.alpha = 255
+            if (config.amoledBorder && min(w, h) >= dp(12)) {
+                val sw = dpf(1.2f)
+                gEdge.strokeWidth = sw; gEdge.color = Color.argb((0x66 * al).toInt(), 255, 255, 255)
+                c.drawRoundRect(l + sw / 2f, t + sw / 2f, r - sw / 2f, b - sw / 2f, max(0f, rad - sw / 2f), max(0f, rad - sw / 2f), gEdge)
+            }
             return
         }
         val tint = config.glassTintPct.coerceIn(10, 100) / 100f
@@ -350,7 +359,10 @@ class IslandView(context: Context) : ViewGroup(context) {
         card?.let { endInput(); removeView(it) }
         card = null; cardFamily = fam
         val act: (ActivityAction) -> Unit = { a -> onAction?.invoke(a) }
-        card = when (fam) { 0 -> MediaCard(context, act); 1 -> CallCard(context, act); 2 -> LiveCard(context, act); else -> null }
+        card = when (fam) {
+            0 -> MediaCard(context, act, showViz = config.showVisualizer, vizDp = config.visualizerDp.coerceIn(10, 48), realtime = config.realtimeVisualizer, vizPadDp = config.visualizerTopPadDp.coerceIn(0, 24))
+            1 -> CallCard(context, act); 2 -> LiveCard(context, act); else -> null
+        }
         card?.let { c -> c.onInput = { on -> inputMode = on; onInputMode?.invoke(on) }; addView(c, 0) }
     }
 
@@ -365,8 +377,9 @@ class IslandView(context: Context) : ViewGroup(context) {
         // trailing
         val now = SystemClock.elapsedRealtime()
         trailW = when {
-            p.kind == Kind.MEDIA -> { trail.setWave(p.accent, p.playing); dp(22) }
-            p.kind == Kind.CALL && p.ringing -> { trail.setWave(p.accent, true); dp(22) }
+            p.kind == Kind.MEDIA && config.showVisualizer -> { trail.setWave(p.accent, p.playing, config.realtimeVisualizer, (config.visualizerDp.coerceIn(10, 48)) / 22f, dp(config.visualizerTopPadDp.coerceIn(0, 24)).toFloat()); dp(config.visualizerDp.coerceIn(10, 48)) }
+            p.kind == Kind.MEDIA -> { trail.setNone(); dp(4) }
+            p.kind == Kind.CALL -> { trail.setWave(p.accent, true, config.realtimeVisualizer, 1f, dp(config.visualizerTopPadDp.coerceIn(0, 24)).toFloat()); dp(22) }
             p.hasChrono -> { val t = chronoText(p, now); trail.setText(t, legible(p.accent)); ceilW(max(trail.textWidth(t), trail.textWidth("00:00"))) }
             p.indeterminateProgress -> { trail.setRing(0f, p.accent, true); dp(22) }
             p.progress >= 0f -> { trail.setRing(p.progress, p.accent); dp(22) }
@@ -440,7 +453,20 @@ class IslandView(context: Context) : ViewGroup(context) {
     // follows the pill's bounds and forwards touches here, so jitter in that window can never be seen.
     private var anchorX = -1
     private var winLeftPx = 0
-    private fun pillCx(): Float = if (anchorX >= 0) (anchorX - winLeftPx).toFloat() else width / 2f
+    private fun pillOffsetPx(): Int = dp(config.xOffsetDp.coerceIn(-150, 150))
+    /** Offset capped so the pill's centre can never be pushed off screen. */
+    private fun cappedPillOffsetPx(): Int {
+        val off = pillOffsetPx()
+        if (anchorX >= 0 && screenW > 0) {
+            val cap = (screenW / 2 - holeW / 2 - dp(12)).coerceAtLeast(0)
+            return off.coerceIn(-cap, cap)
+        }
+        return off
+    }
+    private fun pillCx(): Float = if (anchorX >= 0) (anchorX - winLeftPx + cappedPillOffsetPx()).toFloat() else width / 2f + pillOffsetPx()
+    /** Window-relative centre of the expanded card: always the cutout's own centre, so the card never shifts with the pill. */
+    private fun cardCx(): Int = if (anchorX >= 0) anchorX - winLeftPx else width / 2
+    private fun pillScreenCx(): Int = if (anchorX >= 0) anchorX + cappedPillOffsetPx() else width / 2
 
     /** Called whenever the bounds that should receive touches change. Rect is in screen x, window-relative y; null = none. */
     var onTouchBounds: ((android.graphics.Rect?) -> Unit)? = null
@@ -449,23 +475,24 @@ class IslandView(context: Context) : ViewGroup(context) {
         val p = primary
         if (p == null && extras.isNotEmpty() && !userHidden && !suppressed && !lockHidden && !fullscreenHidden && config.enabled && anchorX >= 0) {
             // only the bubbles take touches; the folded pill over the camera does not
-            val right = anchorX - holeW / 2
-            val left = (bubbleCx(pillCx(), extras.size - 1) - pillH / 2f - dp(6)).toInt() + (anchorX - pillCx().toInt())
+            val right = pillScreenCx() - holeW / 2
+            val left = (bubbleCx(pillCx(), extras.size - 1) - pillH / 2f - dp(6)).toInt() + (pillScreenCx() - pillCx().toInt())
             return android.graphics.Rect(left, 0, right, pillH + dp(6))
         }
         if (p == null || suppressed || lockHidden || fullscreenHidden || !config.enabled || anchorX < 0) return null
         if (userHidden) {
             // small invisible swipe zone on the cutout so the pill can be brought back
             val half = hiddenHalfW()
-            return android.graphics.Rect(anchorX - half, 0, anchorX + half, pillH + dp(12))
+            return android.graphics.Rect(pillScreenCx() - half, 0, pillScreenCx() + half, pillH + dp(12))
         }
         val slop = dp(6)
         val expanded = mode == Mode.EXPANDED
         val w = if (expanded) expandedW() else compactW
         val h = if (expanded) max(cardH, dp(90)) else pillH
-        var left = anchorX - w / 2 - slop
-        val right = anchorX + w / 2 + slop
-        if (!expanded && extras.isNotEmpty()) left = min(left, (bubbleCx(pillCx(), extras.size - 1) - pillH / 2f - dp(6)).toInt() + (anchorX - pillCx().toInt()))
+        val ccx = if (expanded) anchorX else pillScreenCx()
+        var left = ccx - w / 2 - slop
+        val right = ccx + w / 2 + slop
+        if (!expanded && extras.isNotEmpty()) left = min(left, (bubbleCx(pillCx(), extras.size - 1) - pillH / 2f - dp(6)).toInt() + (pillScreenCx() - pillCx().toInt()))
         val top = if (expanded) expTop().toInt() else 0
         return android.graphics.Rect(left, top, right, top + h + slop)
     }
@@ -491,7 +518,21 @@ class IslandView(context: Context) : ViewGroup(context) {
 
     /** Depth of bubble i in the stack: 1 for the nearest, smaller and dimmer further back (only while stacked). */
     private fun bubbleDepth(i: Int): Float = 1f - 0.08f * i * sOv.value.coerceIn(0f, 1f)
-    private fun bubbleCx(pillCx: Float, i: Int) = bubbleFirstCx(pillCx) - i * bubbleStep(pillCx)
+
+    /**
+     * Centre of bubble i. Normally the bubbles sit side by side left of the pill; with the "stack" setting on they
+     * slide behind the island instead, each one peeking out from behind the pill's left edge a little less than the
+     * one in front of it (the pill surface draws over them via z order).
+     */
+    private fun bubbleCx(pillCx: Float, i: Int): Float {
+        val spaced = bubbleFirstCx(pillCx) - i * (pillH + dp(6))
+        val ov = sOv.value.coerceIn(0f, 1f)
+        if (!config.stackIcons || ov <= 0.001f) return spaced
+        val bs = pillH * 0.58f
+        val peek = (dpf(12f) - i * dpf(5f)).coerceAtLeast(dpf(2f))
+        val tucked = pillCx - max(sW.value, bubbleBaseW()) / 2f + bs / 2f - peek
+        return spaced + (tucked - spaced) * ov
+    }
 
     private fun expandedW() = min(screenW - dp(24), dp(config.cardWidthDp))
 
@@ -501,7 +542,7 @@ class IslandView(context: Context) : ViewGroup(context) {
             val p = primary
             if (p == null || !isAttachedToWindow) return
             val now = SystemClock.elapsedRealtime()
-            if (p.hasChrono && !(p.kind == Kind.CALL && p.ringing)) trail.setText(chronoText(p, now), legible(p.accent))
+            if (p.hasChrono && p.kind != Kind.CALL) trail.setText(chronoText(p, now), legible(p.accent))
             if (sP.value > 0.02f) card?.tick(p, now)
             postDelayed(this, 500)
         }
@@ -547,7 +588,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         }
         // the secondary bubble is only shown next to the compact pill; it fades out while the card is open
         sBs.forEachIndexed { i, sp -> sp.target = if (i < extras.size && !hidden && !expanded) 1f else 0f }
-        sOv.target = if (extras.size > BUBBLES_BEFORE_STACK) 1f else 0f
+        sOv.target = if (extras.size > BUBBLES_BEFORE_STACK || (config.stackIcons && extras.isNotEmpty())) 1f else 0f
         if (!hidden && visibility != VISIBLE) visibility = VISIBLE
         syncWindow(false)
         kick()
@@ -600,6 +641,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         bubbles.forEachIndexed { i, bubble ->
             val b = sBs[i].value
             val dp0 = bubbleDepth(i)
+            bubble.translationZ = -(i + 1) * d   // always just under the pill surface: tucked bubbles peek out from behind it
             bubble.alpha = (b * (0.55f + 0.45f * dp0)).coerceIn(0f, 1f); bubble.scaleX = max(0f, b) * dp0; bubble.scaleY = max(0f, b) * dp0
             bubble.visibility = if (b <= 0.01f) INVISIBLE else VISIBLE
             val laidOutCx = pillCx() - compactW / 2f - dp(8) - pillH / 2f - i * (pillH + dp(6))
@@ -646,7 +688,7 @@ class IslandView(context: Context) : ViewGroup(context) {
             val by = (pillH - bubble.measuredHeight) / 2
             bubble.layout(bx + (pillH - bubble.measuredWidth) / 2, by, bx + (pillH + bubble.measuredWidth) / 2, by + bubble.measuredHeight)
         }
-        card?.let { c -> val ex = expandedW(); c.layout(cx - ex / 2, 0, cx + ex / 2, c.measuredHeight) }
+        card?.let { c -> val ex = expandedW(); c.layout(cardCx() - ex / 2, 0, cardCx() + ex / 2, c.measuredHeight) }
     }
 
 
@@ -726,7 +768,8 @@ class IslandView(context: Context) : ViewGroup(context) {
     }
 
     override fun dispatchDraw(canvas: Canvas) {
-        val cx = pillCx()
+        // the compact pill sits at the offset position; while the card opens it glides back to the cutout's centre
+        val cx = pillCx() + (cardCx() - pillCx()) * sP.value.coerceIn(0f, 1f)
         val w = max(0f, sW.value); val h = max(0f, sH.value); val rad = min(sR.value, min(w, h) / 2f)
         shapeRect.set(cx - w / 2f, sTop.value, cx + w / 2f, sTop.value + h)
         shapePath.reset(); shapePath.addRoundRect(shapeRect, rad, rad, Path.Direction.CW)

@@ -8,6 +8,8 @@ data class IslandConfig(
     val enabled: Boolean = false,
     /** false = overlay app mode, true = LSPosed / SystemUI mode (the overlay service stays off). */
     val systemMode: Boolean = false,
+    /** Run the island inside SystemUI through the Zygisk module instead of LSPosed. */
+    val zygiskMode: Boolean = false,
     val animSpeed: Float = 1f,
     val blur: Boolean = true,
     /** Island surface: 0 = solid black, 1 = liquid glass, 2 = frost glass, 3 = Material You (system dynamic colors), 4 = Adaptive (tinted by the current app / album art color). */
@@ -16,6 +18,18 @@ data class IslandConfig(
     val glassTintPct: Int = 55,
     val haptics: Boolean = true,
     val yOffsetDp: Int = 0,
+    /** Island horizontal offset from the cutout, in dp (negative = left). The expanded card stays centered on the cutout. */
+    val xOffsetDp: Int = 0,
+    /** Hairline border around the island surface in the AMOLED style. */
+    val amoledBorder: Boolean = false,
+    /** Animated waveform bars next to media (pill + media card). */
+    val showVisualizer: Boolean = true,
+    /** Drive the waveform bars with the device's audio output (real-time); falls back to animated bars when unavailable. */
+    val realtimeVisualizer: Boolean = false,
+    /** Width of the media visualizer in dp (also scales its bar amplitude in the compact pill). */
+    val visualizerDp: Int = 22,
+    /** Extra space above the visualizer bars: pushes the bars down inside the pill / media card (0..24 dp). */
+    val visualizerTopPadDp: Int = 0,
     val widthTrimDp: Int = 0,
     val heightTrimDp: Int = 0,
     /** Width of the expanded card. */
@@ -53,20 +67,14 @@ data class IslandConfig(
     val hideInLandscape: Boolean = true,
     val hideInFullscreen: Boolean = false,
     val startOnBoot: Boolean = true,
-    /** Lock-screen Now Bar vertical position, 0 (top) .. 100 (bottom) % of the free screen height. */
-    val nowBarPositionPct: Int = 94,
-    /** System mode: notifications are removed from the real lock screen and only appear in the Now Bar. */
-    val nowBarHideNative: Boolean = true,
-    /** System mode: the lock screen's own media player is removed, media only shows in the Now Bar. */
-    val nowBarHideNativeMedia: Boolean = true,
     /** Window type used in SystemUI mode: 2014 status bar panel, 2041 status bar additional, 2024 nav bar panel. */
     val windowType: Int = 2014,
-    /** Window layer of the lock-screen Now Bar. 2024 (navigation bar panel) sits above the keyguard/shade window so it gets touches. */
-    val nowBarWindowType: Int = 2024,
     /** Packages allowed to show progress-only live activities (chronometers/navigation are always allowed). */
     val liveApps: Set<String> = emptySet(),
     /** Activities visible at once: the main pill plus (n - 1) small bubbles to its left. */
     val maxActivities: Int = 3,
+    /** Tuck the activity bubbles into a stacked row instead of showing them side by side. */
+    val stackIcons: Boolean = false,
 ) {
     companion object {
         /** Shown in the app status and in the SystemUI hook log, to verify which build is really running. */
@@ -90,11 +98,15 @@ data class IslandConfig(
             fun i(k: String, def: Int) = (m[k] as? Number)?.toInt() ?: def
             fun f(k: String, def: Float) = (m[k] as? Number)?.toFloat() ?: def
             return IslandConfig(
-                enabled = b("enabled", d.enabled), systemMode = b("systemMode", d.systemMode),
+                enabled = b("enabled", d.enabled), systemMode = b("systemMode", d.systemMode), zygiskMode = b("zygiskMode", d.zygiskMode),
                 animSpeed = f("animSpeed", d.animSpeed).coerceIn(0.5f, 2f),
                 blur = b("blur", d.blur), haptics = b("haptics", d.haptics),
                 islandStyle = i("islandStyle", d.islandStyle).coerceIn(0, 4), glassTintPct = i("glassTintPct", d.glassTintPct).coerceIn(10, 100),
-                yOffsetDp = i("yOffsetDp", d.yOffsetDp), widthTrimDp = i("widthTrimDp", d.widthTrimDp),
+                yOffsetDp = i("yOffsetDp", d.yOffsetDp), xOffsetDp = i("xOffsetDp", d.xOffsetDp).coerceIn(-150, 150),
+                amoledBorder = b("amoledBorder", d.amoledBorder),
+                showVisualizer = b("showVisualizer", d.showVisualizer), realtimeVisualizer = b("realtimeVisualizer", d.realtimeVisualizer),
+                visualizerDp = i("visualizerDp", d.visualizerDp).coerceIn(10, 48), visualizerTopPadDp = i("visualizerTopPadDp", d.visualizerTopPadDp).coerceIn(0, 24),
+                widthTrimDp = i("widthTrimDp", d.widthTrimDp),
                 heightTrimDp = i("heightTrimDp", d.heightTrimDp), cardWidthDp = i("cardWidthDp", d.cardWidthDp), tapExpands = b("tapExpands", d.tapExpands),
                 manualCutout = b("manualCutout", d.manualCutout),
                 cutoutWdp = i("cutoutWdp", d.cutoutWdp), cutoutHdp = i("cutoutHdp", d.cutoutHdp), cutoutTopDp = i("cutoutTopDp", d.cutoutTopDp),
@@ -106,12 +118,8 @@ data class IslandConfig(
                 showCharging = b("showCharging", d.showCharging), showFlashlight = b("showFlashlight", d.showFlashlight), showBluetooth = b("showBluetooth", d.showBluetooth), hideNativeBluetoothIcon = b("hideNativeBluetoothIcon", d.hideNativeBluetoothIcon), showRinger = b("showRinger", d.showRinger),
                 hideInLandscape = b("hideInLandscape", d.hideInLandscape), hideInFullscreen = b("hideInFullscreen", d.hideInFullscreen),
                 startOnBoot = b("startOnBoot", d.startOnBoot),
-                nowBarPositionPct = i("nowBarPositionPct", d.nowBarPositionPct).coerceIn(0, 100),
-                nowBarHideNative = b("nowBarHideNative", d.nowBarHideNative),
-                nowBarHideNativeMedia = b("nowBarHideNativeMedia", d.nowBarHideNativeMedia),
                 windowType = i("windowType", d.windowType),
-                nowBarWindowType = i("nowBarWindowType", d.nowBarWindowType),
-                maxActivities = i("maxActivities", d.maxActivities).coerceIn(2, 5),
+                maxActivities = i("maxActivities", d.maxActivities).coerceIn(2, 5), stackIcons = b("stackIcons", d.stackIcons),
                 liveApps = (m["liveApps"] as? Collection<*>)?.filterIsInstance<String>()?.toSet() ?: d.liveApps,
             )
         }
