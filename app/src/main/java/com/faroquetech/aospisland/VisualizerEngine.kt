@@ -42,8 +42,6 @@ object VisualizerEngine {
         synchronized(this) {
             if (viz == null) try {
                 val v = android.media.audiofx.Visualizer(0)
-                val range = android.media.audiofx.Visualizer.getCaptureSizeRange()
-                v.captureSize = range[1].coerceAtMost(1024)
                 val listener = object : android.media.audiofx.Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(v: android.media.audiofx.Visualizer?, waveform: ByteArray?, samplingRate: Int) {}
                     override fun onFftDataCapture(v: android.media.audiofx.Visualizer?, fft: ByteArray?, samplingRate: Int) {
@@ -64,7 +62,16 @@ object VisualizerEngine {
                     }
                 }
                 v.setDataCaptureListener(listener, android.media.audiofx.Visualizer.getMaxCaptureRate() / 2, false, true)
-                v.enabled = true
+                // A fresh Visualizer can come up already enabled (Android 15 keeps the native output-mix engine
+                // active for a while); setCaptureSize is only legal while disabled, so size/enable just then and
+                // fall back to the engine's default capture size otherwise.
+                if (!v.enabled) {
+                    try {
+                        val range = android.media.audiofx.Visualizer.getCaptureSizeRange()
+                        v.captureSize = range[1].coerceAtMost(1024)
+                    } catch (_: Throwable) { }
+                    v.enabled = true
+                }
                 viz = v
                 lastError = null
             } catch (t: Throwable) {
