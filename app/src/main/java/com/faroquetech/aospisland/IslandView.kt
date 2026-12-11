@@ -377,9 +377,9 @@ class IslandView(context: Context) : ViewGroup(context) {
         // trailing
         val now = SystemClock.elapsedRealtime()
         trailW = when {
-            p.kind == Kind.MEDIA && config.showVisualizer -> { trail.setWave(p.accent, p.playing, config.realtimeVisualizer, (config.visualizerDp.coerceIn(10, 48)) / 22f, dp(config.visualizerTopPadDp.coerceIn(0, 24))); dp(config.visualizerDp.coerceIn(10, 48)) }
+            p.kind == Kind.MEDIA && config.showVisualizer -> { trail.setWave(p.accent, p.playing, config.realtimeVisualizer, (config.visualizerDp.coerceIn(10, 48)) / 22f, dp(config.visualizerTopPadDp.coerceIn(0, 24)).toFloat()); dp(config.visualizerDp.coerceIn(10, 48)) }
             p.kind == Kind.MEDIA -> { trail.setNone(); dp(4) }
-            p.kind == Kind.CALL -> { trail.setWave(p.accent, true, config.realtimeVisualizer, 1f, dp(config.visualizerTopPadDp.coerceIn(0, 24))); dp(22) }
+            p.kind == Kind.CALL -> { trail.setWave(p.accent, true, config.realtimeVisualizer, 1f, dp(config.visualizerTopPadDp.coerceIn(0, 24)).toFloat()); dp(22) }
             p.hasChrono -> { val t = chronoText(p, now); trail.setText(t, legible(p.accent)); ceilW(max(trail.textWidth(t), trail.textWidth("00:00"))) }
             p.indeterminateProgress -> { trail.setRing(0f, p.accent, true); dp(22) }
             p.progress >= 0f -> { trail.setRing(p.progress, p.accent); dp(22) }
