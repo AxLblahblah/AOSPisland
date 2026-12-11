@@ -852,7 +852,7 @@ object SystemUiIsland {
     }
 
     private fun isControllerRecording(controller: Any?): Boolean = try {
-        controller != null && XposedHelpers.callMethod(controller, "isRecording") as? Boolean == true
+        controller != null && controller.javaClass.methods.firstOrNull { it.name == "isRecording" }?.invoke(controller) as? Boolean == true
     } catch (ignored: Throwable) { false }
 
     /** Route the island's Stop into SystemUI's own stopRecording() (int and no-arg variants across builds). */
