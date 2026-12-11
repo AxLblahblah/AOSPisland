@@ -16,6 +16,7 @@ import com.faroquetech.aospisland.IslandHub
 import com.faroquetech.aospisland.IslandRuntime
 import com.faroquetech.aospisland.IslandWindow
 import com.faroquetech.aospisland.LsposedNotif
+import com.faroquetech.aospisland.VisualizerEngine
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
@@ -126,6 +127,7 @@ object SystemUiIsland {
         } else {
             cur.applyConfig(cfg)
             syncChips()
+            if (cfg.realtimeVisualizer) main.postDelayed({ try { VisualizerEngine.kick(); report(a, "visualizer: " + VisualizerEngine.diagnose()) } catch (ignored: Throwable) { } }, 2500)
             val cmd = b?.getString("demoCmd")
             if (cmd != null && cmd != lastDemo) {
                 lastDemo = cmd

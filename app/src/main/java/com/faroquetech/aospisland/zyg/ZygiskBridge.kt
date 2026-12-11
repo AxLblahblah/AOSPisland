@@ -16,6 +16,7 @@ import com.faroquetech.aospisland.IslandConfig
 import com.faroquetech.aospisland.IslandRuntime
 import com.faroquetech.aospisland.IslandWindow
 import com.faroquetech.aospisland.NotificationSource
+import com.faroquetech.aospisland.VisualizerEngine
 
 /**
  * Zygisk entry point (loaded by the native module inside the SystemUI process, no LSPosed needed).
@@ -87,6 +88,7 @@ object ZygiskBridge {
         val n = nr.notifications
         n.systemRecordStop = { stopRecording(a) }
         hookRecording(a, n)
+        if (cfg.realtimeVisualizer) main.postDelayed({ try { VisualizerEngine.kick(); report(a, "visualizer: " + VisualizerEngine.diagnose()) } catch (ignored: Throwable) { } }, 2500)
     }
 
     /** Screen-recording state without any method hooking: public callback + UPDATE_STATE broadcast. */

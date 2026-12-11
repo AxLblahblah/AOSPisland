@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     private val prefs by lazy { IslandConfig.prefs(this) }
     private lateinit var preview: IslandView
     private lateinit var previewController: IslandController
+    private lateinit var moduleStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,7 +55,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() { if (inAbout) closeAbout() else super.onBackPressed() }
 
     override fun onResume() {
-        super.onResume(); IslandHub.runtime?.restartMedia()
+        super.onResume(); IslandHub.runtime?.restartMedia(); refreshModuleStatus()
     }
 
     // ------------------------------------------------------------------------------------------ UI
@@ -98,6 +99,9 @@ class MainActivity : Activity() {
         root.addView(button("Allow display over other apps (overlay mode)") { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) })
         root.addView(button("Allow notification access (media, calls, timers)") { IslandNotificationListener.requestAccess(this) })
         root.addView(button("Grant optional permissions (Bluetooth name, answer & call back)") { requestOptional() })
+        moduleStatus = label("", 12f, muted).apply { setPadding(dp(4), dp(10), 0, 0) }
+        root.addView(moduleStatus)
+        refreshModuleStatus()
 
         root.addView(section("ACTIVITIES"))
         root.addView(switchRow("Media", "showMedia", true)); root.addView(switchRow("Calls", "showCalls", true)); root.addView(switchRow("Hide system call chip (system mode)", "hideNativeCallChip", true))
@@ -227,6 +231,26 @@ class MainActivity : Activity() {
     private fun requestMic() {
         if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
         requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 7001)
+    }
+
+    /** Last message reported by the SystemUI / Zygisk module through the settings provider. */
+    private fun refreshModuleStatus() {
+        if (!::moduleStatus.isInitialized) return
+        val sp = getSharedPreferences(IslandSettingsProvider.STATUS, 0)
+        val msg = sp.getString("lastMsg", null)
+        val at = sp.getLong("lastSeen", 0L)
+        moduleStatus.text = when {
+            msg.isNullOrBlank() || at == 0L -> "Module: no report yet (tap Apply & restart SystemUI)"
+            System.currentTimeMillis() - at < 90_000L -> "Module: $msg · just now"
+            else -> "Module: $msg · ${(System.currentTimeMillis() - at) / 60_000L} min ago"
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7001 && grantResults.firstOrNull() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Microphone permission is required for the real-time visualizer", Toast.LENGTH_LONG).show()
+        }
     }
 
     /** In system / Zygisk mode the visualizer runs inside SystemUI, which needs RECORD_AUDIO granted through root. */

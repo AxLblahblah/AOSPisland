@@ -15,10 +15,18 @@ object VisualizerEngine {
     @Volatile private var viz: android.media.audiofx.Visualizer? = null
     @Volatile private var failedUntil = 0L
     @Volatile private var lastKick = 0L
+    @Volatile private var lastError: String? = null
     @Volatile private var amps: FloatArray? = null
     const val BANDS = 5
 
     fun available() = SystemClock.uptimeMillis() >= failedUntil
+
+    /** Human-readable capture state for diagnostics: "ok (live)" while data flows, otherwise why not. */
+    fun diagnose(): String {
+        lastError?.let { return "failed: $it" }
+        val a = amps ?: return "no data yet"
+        return if (a.any { it > 0.02f }) "ok (live)" else "ok (no audio)"
+    }
 
     /** Latest 5-band amplitudes, written into [out]; false when there is no live data this frame. */
     fun bands(out: FloatArray): Boolean {
@@ -58,7 +66,9 @@ object VisualizerEngine {
                 v.setDataCaptureListener(listener, android.media.audiofx.Visualizer.getMaxCaptureRate() / 2, false, true)
                 v.enabled = true
                 viz = v
-            } catch (_: Throwable) {
+                lastError = null
+            } catch (t: Throwable) {
+                lastError = t.message?.take(120) ?: t.javaClass.simpleName
                 failedUntil = SystemClock.uptimeMillis() + 15000; viz = null
             }
         }
