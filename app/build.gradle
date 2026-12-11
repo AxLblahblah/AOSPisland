@@ -17,14 +17,15 @@ android {
         release {
             // 1) CI secrets (SIGNING_KEYSTORE_PATH + passwords), 2) the committed public keystore.
             def ksPath = System.getenv("SIGNING_KEYSTORE_PATH")
+            def repoKs = rootProject.file("signing/release.p12")
             if (ksPath != null && file(ksPath).exists()) {
                 storeFile file(ksPath)
                 storeType "PKCS12"
                 storePassword System.getenv("SIGNING_STORE_PASSWORD")
                 keyAlias System.getenv("SIGNING_KEY_ALIAS") ?: "aospisland"
                 keyPassword System.getenv("SIGNING_KEY_PASSWORD") ?: System.getenv("SIGNING_STORE_PASSWORD")
-            } else if (file("signing/release.p12").exists()) {
-                storeFile file("signing/release.p12")
+            } else if (repoKs.exists()) {
+                storeFile repoKs
                 storeType "PKCS12"
                 storePassword "aospisland"
                 keyAlias "aospisland"
@@ -35,7 +36,7 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            if (file("signing/release.p12").exists() ||
+            if (rootProject.file("signing/release.p12").exists() ||
                 (System.getenv("SIGNING_KEYSTORE_PATH") != null && file(System.getenv("SIGNING_KEYSTORE_PATH")).exists())) {
                 signingConfig signingConfigs.release
             }
