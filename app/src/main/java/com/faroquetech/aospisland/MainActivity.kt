@@ -244,6 +244,13 @@ class MainActivity : Activity() {
             System.currentTimeMillis() - at < 90_000L -> "Module: $msg · just now"
             else -> "Module: $msg · ${(System.currentTimeMillis() - at) / 60_000L} min ago"
         }
+        if (IslandHub.runtime != null && prefs.getBoolean("realtimeVisualizer", false) &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            VisualizerEngine.kick()
+            moduleStatus.postDelayed({
+                if (::moduleStatus.isInitialized) moduleStatus.text = "${moduleStatus.text} · overlay viz: ${VisualizerEngine.diagnose()}"
+            }, 2000)
+        }
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

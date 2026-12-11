@@ -518,7 +518,21 @@ class IslandView(context: Context) : ViewGroup(context) {
 
     /** Depth of bubble i in the stack: 1 for the nearest, smaller and dimmer further back (only while stacked). */
     private fun bubbleDepth(i: Int): Float = 1f - 0.08f * i * sOv.value.coerceIn(0f, 1f)
-    private fun bubbleCx(pillCx: Float, i: Int) = bubbleFirstCx(pillCx) - i * bubbleStep(pillCx)
+
+    /**
+     * Centre of bubble i. Normally the bubbles sit side by side left of the pill; with the "stack" setting on they
+     * slide behind the island instead, each one peeking out from behind the pill's left edge a little less than the
+     * one in front of it (the pill surface draws over them via z order).
+     */
+    private fun bubbleCx(pillCx: Float, i: Int): Float {
+        val spaced = bubbleFirstCx(pillCx) - i * (pillH + dp(6))
+        val ov = sOv.value.coerceIn(0f, 1f)
+        if (!config.stackIcons || ov <= 0.001f) return spaced
+        val bs = pillH * 0.58f
+        val peek = (dpf(12f) - i * dpf(5f)).coerceAtLeast(dpf(2f))
+        val tucked = pillCx - max(sW.value, bubbleBaseW()) / 2f + bs / 2f - peek
+        return spaced + (tucked - spaced) * ov
+    }
 
     private fun expandedW() = min(screenW - dp(24), dp(config.cardWidthDp))
 
@@ -574,7 +588,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         }
         // the secondary bubble is only shown next to the compact pill; it fades out while the card is open
         sBs.forEachIndexed { i, sp -> sp.target = if (i < extras.size && !hidden && !expanded) 1f else 0f }
-        sOv.target = if (extras.size > BUBBLES_BEFORE_STACK || (config.stackIcons && extras.size > 1)) 1f else 0f
+        sOv.target = if (extras.size > BUBBLES_BEFORE_STACK || (config.stackIcons && extras.isNotEmpty())) 1f else 0f
         if (!hidden && visibility != VISIBLE) visibility = VISIBLE
         syncWindow(false)
         kick()
@@ -627,6 +641,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         bubbles.forEachIndexed { i, bubble ->
             val b = sBs[i].value
             val dp0 = bubbleDepth(i)
+            bubble.translationZ = -(i + 1) * d   // always just under the pill surface: tucked bubbles peek out from behind it
             bubble.alpha = (b * (0.55f + 0.45f * dp0)).coerceIn(0f, 1f); bubble.scaleX = max(0f, b) * dp0; bubble.scaleY = max(0f, b) * dp0
             bubble.visibility = if (b <= 0.01f) INVISIBLE else VISIBLE
             val laidOutCx = pillCx() - compactW / 2f - dp(8) - pillH / 2f - i * (pillH + dp(6))
