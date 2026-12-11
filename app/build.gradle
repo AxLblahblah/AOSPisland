@@ -13,8 +13,24 @@ android {
         versionName '1.0'
     }
 
+    signingConfigs {
+        release {
+            // CI provides the keystore path + passwords through environment variables (repo secrets).
+            def ksPath = System.getenv("SIGNING_KEYSTORE_PATH")
+            if (ksPath != null && file(ksPath).exists()) {
+                storeFile file(ksPath)
+                storePassword System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias System.getenv("SIGNING_KEY_ALIAS") ?: "aospisland"
+                keyPassword System.getenv("SIGNING_KEY_PASSWORD") ?: System.getenv("SIGNING_STORE_PASSWORD")
+            }
+        }
+    }
     buildTypes {
-        release { minifyEnabled false }
+        release {
+            minifyEnabled false
+            def ksPath = System.getenv("SIGNING_KEYSTORE_PATH")
+            if (ksPath != null && file(ksPath).exists()) signingConfig signingConfigs.release
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

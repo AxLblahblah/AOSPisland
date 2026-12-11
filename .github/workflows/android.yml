@@ -33,6 +33,31 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon --stacktrace
 
+      - name: Build signed release APK
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -z "$SIGNING_KEYSTORE" ]; then
+            echo "SIGNING_KEYSTORE secret not set; skipping release build (debug APK is unsigned-debug)"
+            exit 0
+          fi
+          echo "$SIGNING_KEYSTORE" | base64 -d > /tmp/aospisland.jks
+          export SIGNING_KEYSTORE_PATH=/tmp/aospisland.jks
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload signed release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AOSPIsland-release-apk-signed
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: ignore
+
       - name: Build Zygisk module
         run: |
           set -e
