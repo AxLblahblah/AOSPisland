@@ -41,6 +41,7 @@ object SystemUiIsland {
     private val chipIds = ConcurrentHashMap<Int, Boolean>()
     private var lastType = -1
     private var lastDemo: String? = null
+    private var vizProbe: Runnable? = null
     private val providerUri: Uri = Uri.parse("content://${IslandConfig.AUTHORITY}")
     private val configUri: Uri = Uri.parse("content://${IslandConfig.AUTHORITY}/config")
 
@@ -127,12 +128,24 @@ object SystemUiIsland {
         } else {
             cur.applyConfig(cfg)
             syncChips()
-            if (cfg.realtimeVisualizer) main.postDelayed({ try { VisualizerEngine.kick(); report(a, "visualizer: " + VisualizerEngine.diagnose()) } catch (ignored: Throwable) { } }, 2500)
             val cmd = b?.getString("demoCmd")
             if (cmd != null && cmd != lastDemo) {
                 lastDemo = cmd
                 Demo.play(cmd.substringBefore(':'), listOf(cur.controller))
             }
+        }
+        // keep the app's module-status line updated with the visualizer capture state while the real-time toggle is on
+        vizProbe?.let { main.removeCallbacks(it) }
+        vizProbe = null
+        if (cfg.realtimeVisualizer && want) {
+            val probe = object : Runnable {
+                override fun run() {
+                    try { VisualizerEngine.kick(); report(a, "visualizer: " + VisualizerEngine.diagnose()) } catch (ignored: Throwable) { }
+                    main.postDelayed(this, 20000)
+                }
+            }
+            vizProbe = probe
+            main.postDelayed(probe, 2500)
         }
     }
 

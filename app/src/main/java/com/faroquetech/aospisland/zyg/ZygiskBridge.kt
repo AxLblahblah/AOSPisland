@@ -41,6 +41,7 @@ object ZygiskBridge {
     private var started = false
     private var receiverRegistered = false
     private var controllerHooked = false
+    private var vizProbe: Runnable? = null
     @Volatile private var controller: Any? = null
     private val providerUri: Uri = Uri.parse("content://${IslandConfig.AUTHORITY}")
     private val configUri: Uri = Uri.parse("content://${IslandConfig.AUTHORITY}/config")
@@ -69,6 +70,8 @@ object ZygiskBridge {
     private fun apply(a: Application) {
         val cfg = readConfig(a)
         val want = cfg.enabled && cfg.zygiskMode && !cfg.systemMode
+        vizProbe?.let { main.removeCallbacks(it) }
+        vizProbe = null
         val old = runtime
         if (old != null && (!want || cfg.windowType != lastType)) { old.stop(); runtime = null }
         if (!want) {
@@ -88,7 +91,17 @@ object ZygiskBridge {
         val n = nr.notifications
         n.systemRecordStop = { stopRecording(a) }
         hookRecording(a, n)
-        if (cfg.realtimeVisualizer) main.postDelayed({ try { VisualizerEngine.kick(); report(a, "visualizer: " + VisualizerEngine.diagnose()) } catch (ignored: Throwable) { } }, 2500)
+        // keep the app's module-status line updated with the visualizer capture state while the real-time toggle is on
+        if (cfg.realtimeVisualizer) {
+            val probe = object : Runnable {
+                override fun run() {
+                    try { VisualizerEngine.kick(); report(a, "visualizer: " + VisualizerEngine.diagnose()) } catch (ignored: Throwable) { }
+                    main.postDelayed(this, 20000)
+                }
+            }
+            vizProbe = probe
+            main.postDelayed(probe, 2500)
+        }
     }
 
     /** Screen-recording state without any method hooking: public callback + UPDATE_STATE broadcast. */
