@@ -92,6 +92,7 @@ class MainActivity : Activity() {
         // mode + status
         root.addView(section("MODE"))
         root.addView(switchRow("System mode (LSPosed, runs inside SystemUI)", "systemMode", false) { if (it) stopService(Intent(this, IslandOverlayService::class.java)); applyService() })
+        root.addView(switchRow("Zygisk mode (Magisk, runs inside SystemUI without LSPosed)", "zygiskMode", false) { if (it) stopService(Intent(this, IslandOverlayService::class.java)); applyService() })
         root.addView(switchRow("Island enabled", "enabled", false) { applyService() })
         root.addView(button("Apply & restart SystemUI (root)", primary = true) { applyAndRestart() })
         root.addView(button("Allow display over other apps (overlay mode)") { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) })

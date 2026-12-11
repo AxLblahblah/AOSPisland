@@ -8,6 +8,8 @@ data class IslandConfig(
     val enabled: Boolean = false,
     /** false = overlay app mode, true = LSPosed / SystemUI mode (the overlay service stays off). */
     val systemMode: Boolean = false,
+    /** Run the island inside SystemUI through the Zygisk module instead of LSPosed. */
+    val zygiskMode: Boolean = false,
     val animSpeed: Float = 1f,
     val blur: Boolean = true,
     /** Island surface: 0 = solid black, 1 = liquid glass, 2 = frost glass, 3 = Material You (system dynamic colors), 4 = Adaptive (tinted by the current app / album art color). */
@@ -92,7 +94,7 @@ data class IslandConfig(
             fun i(k: String, def: Int) = (m[k] as? Number)?.toInt() ?: def
             fun f(k: String, def: Float) = (m[k] as? Number)?.toFloat() ?: def
             return IslandConfig(
-                enabled = b("enabled", d.enabled), systemMode = b("systemMode", d.systemMode),
+                enabled = b("enabled", d.enabled), systemMode = b("systemMode", d.systemMode), zygiskMode = b("zygiskMode", d.zygiskMode),
                 animSpeed = f("animSpeed", d.animSpeed).coerceIn(0.5f, 2f),
                 blur = b("blur", d.blur), haptics = b("haptics", d.haptics),
                 islandStyle = i("islandStyle", d.islandStyle).coerceIn(0, 4), glassTintPct = i("glassTintPct", d.glassTintPct).coerceIn(10, 100),
