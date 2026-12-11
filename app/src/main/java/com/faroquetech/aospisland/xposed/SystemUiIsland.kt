@@ -799,9 +799,6 @@ object SystemUiIsland {
         } catch (t: Throwable) { XposedBridge.log("AOSPIsland: native chip hook failed: $t") }
     }
 
-    /**
-     * Fallback for ROMs where the recording pill is supplied by a dedicated screen-recording
-     * view-model rather than the aggregate ongoing-chip model. Only suppress boolean getters
     /** Weak ref to SystemUI's RecordingController, captured at startCountdown/updateState; used by the island Stop action. */
     private var recordController: java.lang.ref.WeakReference<Any>? = null
 
