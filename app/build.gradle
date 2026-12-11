@@ -19,6 +19,7 @@ android {
             def ksPath = System.getenv("SIGNING_KEYSTORE_PATH")
             if (ksPath != null && file(ksPath).exists()) {
                 storeFile file(ksPath)
+                storeType "PKCS12"
                 storePassword System.getenv("SIGNING_STORE_PASSWORD")
                 keyAlias System.getenv("SIGNING_KEY_ALIAS") ?: "aospisland"
                 keyPassword System.getenv("SIGNING_KEY_PASSWORD") ?: System.getenv("SIGNING_STORE_PASSWORD")

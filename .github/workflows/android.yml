@@ -10,6 +10,11 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      include_keystore_backup:
+        description: 'Also upload the signing keystore + password as a private artifact (keep a copy offline!)'
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -50,12 +55,25 @@ jobs:
           ./gradlew assembleRelease --no-daemon --stacktrace
           BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
           "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          if [ "${{ inputs.include_keystore_backup }}" = "true" ]; then
+            printf '%s\n' "$SIGNING_STORE_PASSWORD" > /tmp/KEYSTORE_PASSWORD.txt
+            echo "Key alias: ${SIGNING_KEY_ALIAS:-aospisland}" >> /tmp/KEYSTORE_PASSWORD.txt
+            zip -q -j /tmp/signing-keystore-backup.zip /tmp/aospisland.jks /tmp/KEYSTORE_PASSWORD.txt
+            mv /tmp/signing-keystore-backup.zip signing-keystore-backup.zip
+          fi
 
       - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: AOSPIsland-release-apk-signed
           path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: ignore
+
+      - name: Upload keystore backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: signing-keystore-backup
+          path: signing-keystore-backup.zip
           if-no-files-found: ignore
 
       - name: Build Zygisk module
