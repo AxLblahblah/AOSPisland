@@ -81,7 +81,8 @@ class MainActivity : Activity() {
         val sw = resources.displayMetrics.widthPixels
         preview.config = IslandConfig(enabled = true, islandStyle = prefs.getInt("islandStyle", 0), glassTintPct = prefs.getInt("glassTintPct", 55), blur = prefs.getBoolean("blur", true), haptics = prefs.getBoolean("haptics", true), animSpeed = prefs.getFloat("animSpeed", 1f),
             widthTrimDp = prefs.getInt("widthTrimDp", 0), cardWidthDp = prefs.getInt("cardWidthDp", 330), tapExpands = prefs.getBoolean("tapExpands", true), maxActivities = prefs.getInt("maxActivities", 3),
-            xOffsetDp = prefs.getInt("xOffsetDp", 0), amoledBorder = prefs.getBoolean("amoledBorder", false), showVisualizer = prefs.getBoolean("showVisualizer", true), realtimeVisualizer = prefs.getBoolean("realtimeVisualizer", false), visualizerDp = prefs.getInt("visualizerDp", 22), visualizerTopPadDp = prefs.getInt("visualizerTopPadDp", 0), stackIcons = prefs.getBoolean("stackIcons", false))
+            xOffsetDp = prefs.getInt("xOffsetDp", 0), amoledBorder = prefs.getBoolean("amoledBorder", false), showVisualizer = prefs.getBoolean("showVisualizer", true), realtimeVisualizer = prefs.getBoolean("realtimeVisualizer", false), visualizerDp = prefs.getInt("visualizerDp", 22), visualizerTopPadDp = prefs.getInt("visualizerTopPadDp", 0), stackIcons = prefs.getBoolean("stackIcons", false),
+            bubbleSizeDp = prefs.getInt("bubbleSizeDp", 0), bubbleXOffsetDp = prefs.getInt("bubbleXOffsetDp", 0), bubbleYOffsetDp = prefs.getInt("bubbleYOffsetDp", 0))
         preview.setGeometry(dp(30), dp(36), sw)
         box.addView(preview, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(210)).apply { topMargin = dp(12) })
         root.addView(box, LinearLayout.LayoutParams(-1, dp(240)))
@@ -111,6 +112,9 @@ class MainActivity : Activity() {
 
         root.addView(sliderRow("Activities shown at once", "maxActivities", 2, 5, 3, "") { preview.config = preview.config.copy(maxActivities = it) })
         root.addView(switchRow("Stack activity bubbles instead of side-by-side circles", "stackIcons", false))
+        root.addView(sliderRow("Bubble size", "bubbleSizeDp", -20, 40, 0, "dp") { preview.config = preview.config.copy(bubbleSizeDp = it) })
+        root.addView(sliderRow("Bubble horizontal offset", "bubbleXOffsetDp", -150, 150, 0, "dp") { preview.config = preview.config.copy(bubbleXOffsetDp = it) })
+        root.addView(sliderRow("Bubble vertical offset", "bubbleYOffsetDp", -60, 60, 0, "dp") { preview.config = preview.config.copy(bubbleYOffsetDp = it) })
         root.addView(section("STYLE"))
         root.addView(styleRow())
         root.addView(sliderRow("Glass opacity (Liquid / Frost only)", "glassTintPct", 10, 100, 55, "%"))
@@ -277,7 +281,7 @@ class MainActivity : Activity() {
         prefs.edit().apply { when (v) { is Boolean -> putBoolean(key, v); is Int -> putInt(key, v); is Float -> putFloat(key, v) } }.apply()
         contentResolver.notifyChange(Uri.parse("content://${IslandConfig.AUTHORITY}/config"), null)   // wakes the SystemUI module
         val cfg = IslandConfig.load(this)
-        preview.config = IslandConfig(enabled = true, islandStyle = cfg.islandStyle, glassTintPct = cfg.glassTintPct, blur = cfg.blur, haptics = cfg.haptics, animSpeed = cfg.animSpeed, widthTrimDp = cfg.widthTrimDp, cardWidthDp = cfg.cardWidthDp, tapExpands = cfg.tapExpands, xOffsetDp = cfg.xOffsetDp, amoledBorder = cfg.amoledBorder, showVisualizer = cfg.showVisualizer, realtimeVisualizer = cfg.realtimeVisualizer, visualizerDp = cfg.visualizerDp, visualizerTopPadDp = cfg.visualizerTopPadDp, stackIcons = cfg.stackIcons)
+        preview.config = IslandConfig(enabled = true, islandStyle = cfg.islandStyle, glassTintPct = cfg.glassTintPct, blur = cfg.blur, haptics = cfg.haptics, animSpeed = cfg.animSpeed, widthTrimDp = cfg.widthTrimDp, cardWidthDp = cfg.cardWidthDp, tapExpands = cfg.tapExpands, xOffsetDp = cfg.xOffsetDp, amoledBorder = cfg.amoledBorder, showVisualizer = cfg.showVisualizer, realtimeVisualizer = cfg.realtimeVisualizer, visualizerDp = cfg.visualizerDp, visualizerTopPadDp = cfg.visualizerTopPadDp, stackIcons = cfg.stackIcons, bubbleSizeDp = cfg.bubbleSizeDp, bubbleXOffsetDp = cfg.bubbleXOffsetDp, bubbleYOffsetDp = cfg.bubbleYOffsetDp)
         preview.setGeometry(dp(30), dp(36), resources.displayMetrics.widthPixels)
     }
 

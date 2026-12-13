@@ -75,6 +75,11 @@ data class IslandConfig(
     val maxActivities: Int = 3,
     /** Tuck the activity bubbles into a stacked row instead of showing them side by side. */
     val stackIcons: Boolean = false,
+    /** Extra bubble diameter in dp (0 = the bubbles match the pill's height). */
+    val bubbleSizeDp: Int = 0,
+    /** Horizontal / vertical offset in dp applied to every activity bubble. */
+    val bubbleXOffsetDp: Int = 0,
+    val bubbleYOffsetDp: Int = 0,
 ) {
     companion object {
         /** Shown in the app status and in the SystemUI hook log, to verify which build is really running. */
@@ -120,6 +125,8 @@ data class IslandConfig(
                 startOnBoot = b("startOnBoot", d.startOnBoot),
                 windowType = i("windowType", d.windowType),
                 maxActivities = i("maxActivities", d.maxActivities).coerceIn(2, 5), stackIcons = b("stackIcons", d.stackIcons),
+                bubbleSizeDp = i("bubbleSizeDp", d.bubbleSizeDp).coerceIn(-20, 40), bubbleXOffsetDp = i("bubbleXOffsetDp", d.bubbleXOffsetDp).coerceIn(-150, 150),
+                bubbleYOffsetDp = i("bubbleYOffsetDp", d.bubbleYOffsetDp).coerceIn(-60, 60),
                 liveApps = (m["liveApps"] as? Collection<*>)?.filterIsInstance<String>()?.toSet() ?: d.liveApps,
             )
         }
