@@ -506,8 +506,8 @@ class IslandView(context: Context) : ViewGroup(context) {
     /** Bubble diameter and centre Y, from the bubble size / position sliders. */
     private fun bubbleD(): Float = (pillH + dp(config.bubbleSizeDp)).coerceAtLeast(dp(16)).toFloat()
     /** Bubble width / height (the size slider plus the extra width / height sliders); unequal values make the bubble a pill. */
-    private fun bubbleW(): Float = (bubbleD() + dp(config.bubbleExtraWDp)).coerceAtLeast(dp(10))
-    private fun bubbleH(): Float = (bubbleD() + dp(config.bubbleExtraHDp)).coerceAtLeast(dp(10))
+    private fun bubbleW(): Float = (bubbleD() + dp(config.bubbleExtraWDp)).coerceAtLeast(dpf(10f))
+    private fun bubbleH(): Float = (bubbleD() + dp(config.bubbleExtraHDp)).coerceAtLeast(dpf(10f))
     private fun bubbleCy(): Float = pillH / 2f + dp(config.bubbleYOffsetDp)
     private fun bubbleXd(): Float = dp(config.bubbleXOffsetDp).toFloat()
 
