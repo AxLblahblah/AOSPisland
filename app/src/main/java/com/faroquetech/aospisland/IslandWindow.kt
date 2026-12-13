@@ -94,6 +94,9 @@ class IslandWindow(private val ctx: Context, private val windowType: Int, privat
         return f
     }
 
+    /** Extra drawing room above the pill (top clearance slider): the window starts this far higher so nothing clips at its top edge. */
+    private fun topPadPx(): Int = (config.topClearanceDp.coerceIn(0, 100) * ctx.resources.displayMetrics.density).toInt()
+
     private fun cutoutMode(p: WindowManager.LayoutParams) {
         if (Build.VERSION.SDK_INT >= 30) { p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; p.fitInsetsTypes = 0 }
         else if (Build.VERSION.SDK_INT >= 28) p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
@@ -106,13 +109,13 @@ class IslandWindow(private val ctx: Context, private val windowType: Int, privat
         val d = ctx.resources.displayMetrics.density
         val g = Geometry.compute(ctx, cfg); geo = g
         val params = WindowManager.LayoutParams(
-            g.screenW, g.pillH + (18 * d).toInt(), windowType,
+            g.screenW, g.pillH + (18 * d).toInt() + topPadPx(), windowType,
             baseFlags() or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
             title = "AOSPIsland"
-            x = 0; y = g.top
+            x = 0; y = g.top - topPadPx()
             cutoutMode(this)
         }
         lp = params
@@ -120,7 +123,7 @@ class IslandWindow(private val ctx: Context, private val windowType: Int, privat
         view.onSizeNeeded = { _, h -> resize(h) }
         view.onTouchBounds = { r -> updateProxy(r) }
         view.onInputMode = { on -> setInputMode(on) }
-        view.setGeometry(g.holeW, g.pillH, g.screenW, g.centerX, 0, g.top)
+        view.setGeometry(g.holeW, g.pillH, g.screenW, g.centerX, 0, g.top - topPadPx())
         view.suppressed = cfg.hideInLandscape && g.landscape
         wm.addView(view, params)
         attached = true
@@ -142,7 +145,7 @@ class IslandWindow(private val ctx: Context, private val windowType: Int, privat
         ).apply {
             gravity = Gravity.TOP or Gravity.LEFT
             title = "AOSPIslandInput"
-            x = 0; y = g.top
+            x = 0; y = g.top - topPadPx()
             cutoutMode(this)
         }
         proxy = pv; proxyLp = pp
@@ -164,9 +167,9 @@ class IslandWindow(private val ctx: Context, private val windowType: Int, privat
         if (!attached) return
         val g = Geometry.compute(ctx, cfg); geo = g
         view.config = cfg
-        view.setGeometry(g.holeW, g.pillH, g.screenW, g.centerX, 0, g.top)
+        view.setGeometry(g.holeW, g.pillH, g.screenW, g.centerX, 0, g.top - topPadPx())
         view.suppressed = cfg.hideInLandscape && g.landscape
-        lp?.let { it.x = 0; it.y = g.top; it.width = g.screenW; safeUpdate(it) }
+        lp?.let { it.x = 0; it.y = g.top - topPadPx(); it.width = g.screenW; safeUpdate(it) }
         if (locked) updateProxy(null) else updateProxy(view.touchBounds())
         refreshLockState()
     }
@@ -177,8 +180,9 @@ class IslandWindow(private val ctx: Context, private val windowType: Int, privat
     /** Only the height can change: x and width of the visual window are fixed. */
     private fun resize(h: Int) {
         val p = lp ?: return; val g = geo ?: return
-        if (p.height == h && p.y == g.top && p.x == 0 && p.width == g.screenW) return
-        p.height = h; p.x = 0; p.y = g.top; p.width = g.screenW
+        val ny = g.top - topPadPx()
+        if (p.height == h && p.y == ny && p.x == 0 && p.width == g.screenW) return
+        p.height = h; p.x = 0; p.y = ny; p.width = g.screenW
         safeUpdate(p)
     }
 
@@ -189,12 +193,12 @@ class IslandWindow(private val ctx: Context, private val windowType: Int, privat
         val notTouchable = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         if (r == null || r.width() <= 0 || r.height() <= 0) {
             if (p.flags and notTouchable == 0) {
-                p.flags = p.flags or notTouchable; p.width = 1; p.height = 1; p.x = 0; p.y = g.top
+                p.flags = p.flags or notTouchable; p.width = 1; p.height = 1; p.x = 0; p.y = g.top - topPadPx()
                 try { wm.updateViewLayout(pv, p) } catch (ignored: Throwable) { }
             }
             return
         }
-        val nx = r.left; val ny = g.top + r.top; val nw = r.width(); val nh = r.height()
+        val nx = r.left; val ny = g.top - topPadPx() + r.top; val nw = r.width(); val nh = r.height()
         if (p.flags and notTouchable == 0 && p.x == nx && p.y == ny && p.width == nw && p.height == nh) return
         p.flags = p.flags and notTouchable.inv()
         p.x = nx; p.y = ny; p.width = nw; p.height = nh

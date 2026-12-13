@@ -478,13 +478,13 @@ class IslandView(context: Context) : ViewGroup(context) {
             // only the bubbles take touches; the folded pill over the camera does not
             val right = pillScreenCx() - holeW / 2
             val left = (bubbleCx(pillCx(), extras.size - 1) - bubbleW() / 2f - dp(6)).toInt() + (pillScreenCx() - pillCx().toInt())
-            return android.graphics.Rect(left, 0, right, pillH + dp(6))
+            return android.graphics.Rect(left, (bubbleCy() - bubbleH() / 2f - dp(6)).toInt().coerceAtLeast(0), right, (bubbleCy() + bubbleH() / 2f + dp(6)).toInt())
         }
         if (p == null || suppressed || lockHidden || fullscreenHidden || !config.enabled || anchorX < 0) return null
         if (userHidden) {
             // small invisible swipe zone on the cutout so the pill can be brought back
             val half = hiddenHalfW()
-            return android.graphics.Rect(pillScreenCx() - half, 0, pillScreenCx() + half, pillH + dp(12))
+            return android.graphics.Rect(pillScreenCx() - half, topPadPx(), pillScreenCx() + half, topPadPx() + pillH + dp(12))
         }
         val slop = dp(6)
         val expanded = mode == Mode.EXPANDED
@@ -494,7 +494,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         var left = ccx - w / 2 - slop
         val right = ccx + w / 2 + slop
         if (!expanded && extras.isNotEmpty()) left = min(left, (bubbleCx(pillCx(), extras.size - 1) - bubbleW() / 2f - dp(6)).toInt() + (pillScreenCx() - pillCx().toInt()))
-        val top = if (expanded) expTop().toInt() else 0
+        val top = (if (expanded) expTop() else topPadPx().toFloat()).toInt()
         return android.graphics.Rect(left, top, right, top + h + slop)
     }
 
@@ -503,12 +503,15 @@ class IslandView(context: Context) : ViewGroup(context) {
     /** Centre of the nearest bubble (one gap left of the pill's current left edge). */
     private fun bubbleFirstCx(pillCx: Float) = pillCx - max(sW.value, bubbleBaseW()) / 2f - dp(8) - bubbleW() / 2f
 
+    /** Drawing room above the pill (top clearance slider): the window starts this far higher and everything shifts down by it. */
+    private fun topPadPx(): Int = dp(config.topClearanceDp.coerceIn(0, 100))
+
     /** Bubble diameter and centre Y, from the bubble size / position sliders. */
     private fun bubbleD(): Float = (pillH + dp(config.bubbleSizeDp)).coerceAtLeast(dp(16)).toFloat()
     /** Bubble width / height (the size slider plus the extra width / height sliders); unequal values make the bubble a pill. */
     private fun bubbleW(): Float = (bubbleD() + dp(config.bubbleExtraWDp)).coerceAtLeast(dpf(10f))
     private fun bubbleH(): Float = (bubbleD() + dp(config.bubbleExtraHDp)).coerceAtLeast(dpf(10f))
-    private fun bubbleCy(): Float = pillH / 2f + dp(config.bubbleYOffsetDp)
+    private fun bubbleCy(): Float = topPadPx() + pillH / 2f + dp(config.bubbleYOffsetDp)
     private fun bubbleXd(): Float = dp(config.bubbleXOffsetDp).toFloat()
 
     /**
@@ -587,7 +590,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         val damp = if (grow) 0.74f else 0.84f
         sW.dampingRatio = damp; sH.dampingRatio = damp; sR.dampingRatio = 0.9f
         sW.target = tw; sH.target = th; sR.target = tr
-        sTop.target = if (expanded) expTop() else 0f
+        sTop.target = if (expanded) max(expTop(), topPadPx().toFloat()) else topPadPx().toFloat()
         sP.target = if (expanded) 1f else 0f
         sA.target = if (hidden) 0f else 1f
         if (!initialized) {
@@ -654,7 +657,7 @@ class IslandView(context: Context) : ViewGroup(context) {
             bubble.visibility = if (b <= 0.01f) INVISIBLE else VISIBLE
             val laidOutCx = pillCx() - compactW / 2f - dp(8) - pillH / 2f - i * (pillH + dp(6))
             bubble.translationX = bubbleCx(pillCx(), i) - laidOutCx  // follow the pill's left edge and the overlap spacing
-            bubble.translationY = bubbleCy() - pillH / 2f            // follow the bubble's vertical offset slider
+            bubble.translationY = bubbleCy() - topPadPx() - pillH / 2f   // follow the bubble's vertical offset slider
         }
         alpha = sA.value.coerceIn(0f, 1f)
         if (config.blur && Build.VERSION.SDK_INT >= 31) {
@@ -688,13 +691,13 @@ class IslandView(context: Context) : ViewGroup(context) {
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val cx = pillCx().toInt()
         val left = cx - compactW / 2 + dp(10)
-        val ly = (pillH - lead.measuredHeight) / 2
+        val ly = (pillH - lead.measuredHeight) / 2 + topPadPx()
         lead.layout(left, ly, left + lead.measuredWidth, ly + lead.measuredHeight)
         val tr = cx + compactW / 2 - dp(10)
-        trail.layout(tr - trail.measuredWidth, 0, tr, pillH)
+        trail.layout(tr - trail.measuredWidth, topPadPx(), tr, topPadPx() + pillH)
         bubbles.forEachIndexed { i, bubble ->
             val bx = cx - compactW / 2 - dp(8) - pillH - i * (pillH + dp(6))
-            val by = (pillH - bubble.measuredHeight) / 2
+            val by = (pillH - bubble.measuredHeight) / 2 + topPadPx()
             bubble.layout(bx + (pillH - bubble.measuredWidth) / 2, by, bx + (pillH + bubble.measuredWidth) / 2, by + bubble.measuredHeight)
         }
         card?.let { c -> val ex = expandedW(); c.layout(cardCx() - ex / 2, 0, cardCx() + ex / 2, c.measuredHeight) }
