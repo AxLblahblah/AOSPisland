@@ -74,6 +74,9 @@ class IslandView(context: Context) : ViewGroup(context) {
     /** Swipe right on the compact pill hides it into the cutout; swipe left (or tap) on the cutout shows it again. */
     private var userHidden = false
 
+    /** Deck mode: swipe down on a bubble piles every activity on top of one another, ColorOS style. */
+    private var deck = false
+
     val isExpanded: Boolean get() = mode == Mode.EXPANDED && primary != null
 
     private val d = resources.displayMetrics.density
@@ -111,6 +114,7 @@ class IslandView(context: Context) : ViewGroup(context) {
     private val sA = Spring(0f, restDelta = 0.004f)   // island visibility
     private val sBs = List(MAX_BUBBLES) { Spring(0f, restDelta = 0.004f) }   // bubble visibility
     private val sOv = Spring(0f, restDelta = 0.004f)   // 0 = bubbles spaced normally, 1 = tucked behind one another (more than 3)
+    private val sDk = Spring(0f, restDelta = 0.004f)   // 0 = normal, 1 = deck: all bubbles piled on top of one another (swipe down on a bubble)
     private val sTop = Spring(0f)                      // vertical offset: the expanded card sits below the status bar
     private var winTopPx = 0
     private fun statusBarPx(): Int {
@@ -529,8 +533,8 @@ class IslandView(context: Context) : ViewGroup(context) {
         return min(want, max(bubbleW() * 0.38f, room / (n - 1)))
     }
 
-    /** Depth of bubble i in the stack: 1 for the nearest, smaller and dimmer further back (only while stacked). */
-    private fun bubbleDepth(i: Int): Float = 1f - 0.08f * i * sOv.value.coerceIn(0f, 1f)
+    /** Depth of bubble i in the stack: 1 for the nearest, smaller and dimmer further back (while stacked or decked). */
+    private fun bubbleDepth(i: Int): Float = 1f - 0.08f * i * max(sOv.value, sDk.value).coerceIn(0f, 1f)
 
     /**
      * Centre of bubble i. Normally the bubbles sit side by side left of the pill; with the "stack" setting on they
@@ -539,11 +543,18 @@ class IslandView(context: Context) : ViewGroup(context) {
      */
     private fun bubbleCx(pillCx: Float, i: Int): Float {
         val spaced = bubbleFirstCx(pillCx) - i * (bubbleW() + dp(6))
+        // deck mode: the bubbles pile onto one another in a tight cascade just left of the pill (ColorOS style)
+        val dk = sDk.value.coerceIn(0f, 1f)
+        var cx = if (dk > 0.001f) {
+            val fan = bubbleFirstCx(pillCx) - i * bubbleW() * 0.38f
+            spaced + (fan - spaced) * dk
+        } else spaced
         val ov = sOv.value.coerceIn(0f, 1f)
-        if (!config.stackIcons || ov <= 0.001f) return spaced + bubbleXd()
+        if (!config.stackIcons || ov <= 0.001f) return cx + bubbleXd()
         val peek = (dpf(12f) - i * dpf(5f)).coerceAtLeast(dpf(2f))
         val tucked = pillCx - max(sW.value, bubbleBaseW()) / 2f + bubbleW() / 2f - peek
-        return spaced + (tucked - spaced) * ov + bubbleXd()
+        cx += (tucked - cx) * ov
+        return cx + bubbleXd()
     }
 
     private fun expandedW() = min(screenW - dp(24), dp(config.cardWidthDp))
@@ -572,6 +583,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         sA.stiffness = 420f * k; sA.dampingRatio = 1f
         sBs.forEach { it.stiffness = 320f * k; it.dampingRatio = 0.62f }
         sOv.stiffness = 240f * k; sOv.dampingRatio = 0.8f
+        sDk.stiffness = 280f * k; sDk.dampingRatio = 0.8f
         sTop.stiffness = 300f * k; sTop.dampingRatio = 0.86f
     }
 
@@ -601,6 +613,8 @@ class IslandView(context: Context) : ViewGroup(context) {
         // the secondary bubble is only shown next to the compact pill; it fades out while the card is open
         sBs.forEachIndexed { i, sp -> sp.target = if (i < extras.size && !hidden && !expanded) 1f else 0f }
         sOv.target = if (extras.size > BUBBLES_BEFORE_STACK || (config.stackIcons && extras.isNotEmpty())) 1f else 0f
+        if (expanded && deck) deck = false   // opening the card spreads the deck back out
+        sDk.target = if (deck && !hidden && !expanded && extras.isNotEmpty()) 1f else 0f
         if (!hidden && visibility != VISIBLE) visibility = VISIBLE
         syncWindow(false)
         kick()
@@ -627,10 +641,10 @@ class IslandView(context: Context) : ViewGroup(context) {
     private val frame = object : Runnable {
         override fun run() {
             val now = System.nanoTime(); val dt = (now - lastNs) / 1e9f; lastNs = now
-            sW.step(dt); sH.step(dt); sR.step(dt); sTop.step(dt); sP.step(dt); sA.step(dt); sOv.step(dt); sBs.forEach { it.step(dt) }
+            sW.step(dt); sH.step(dt); sR.step(dt); sTop.step(dt); sP.step(dt); sA.step(dt); sOv.step(dt); sDk.step(dt); sBs.forEach { it.step(dt) }
             applyVisuals()
             invalidate()
-            if (sW.settled && sH.settled && sR.settled && sTop.settled && sP.settled && sA.settled && sOv.settled && sBs.all { it.settled }) {
+            if (sW.settled && sH.settled && sR.settled && sTop.settled && sP.settled && sA.settled && sOv.settled && sDk.settled && sBs.all { it.settled }) {
                 running = false
                 syncWindow(true)
                 if (sA.target == 0f) visibility = INVISIBLE
@@ -805,7 +819,7 @@ class IslandView(context: Context) : ViewGroup(context) {
                 val hw = bubbleW() / 2f * k
                 val hh = bubbleH() / 2f * k
                 val rad = min(hw, hh)
-                val ov = sOv.value.coerceIn(0f, 1f)
+                val ov = max(sOv.value, sDk.value).coerceIn(0f, 1f)   // tucked OR decked bubbles overlap: draw the separation edges
                 if (ov > 0.02f && bi < extras.size - 1) {
                     // dark separation ring: this bubble looks cut out of the one tucked behind it
                     fxP.style = Paint.Style.STROKE; fxP.strokeWidth = dpf(2.2f)
@@ -925,12 +939,15 @@ class IslandView(context: Context) : ViewGroup(context) {
                 val dx = e.x - downX; val dy = e.y - downY
                 val vertical = abs(dy) > abs(dx)
                 when {
-                    downOnBubble && abs(dx) < slop * 2 && abs(dy) < slop * 2 -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); extras.getOrNull(downBubble)?.let { onSwap?.invoke(it) } }
+                    downOnBubble && abs(dx) < slop * 2 && abs(dy) < slop * 2 -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = false; extras.getOrNull(downBubble)?.let { onSwap?.invoke(it) } }
                     // swipe to clear: notification-backed activities only (compact: swipe up, open card: swipe sideways)
                     p.id.startsWith("live:") && !isExpanded && vertical && dy < -dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); onClear?.invoke(p) }
                     p.id.startsWith("live:") && isExpanded && !vertical && abs(dx) > dp(70) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); collapse(); onClear?.invoke(p) }
                     isExpanded && dy < -dp(26) && vertical -> collapse()
-                    !isExpanded && dy > dp(22) && vertical -> expand()
+                    // deck: swipe down on a bubble piles every activity on top of one another (ColorOS style); swipe up spreads them back
+                    deck && vertical && dy < -dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = false }
+                    downOnBubble && extras.isNotEmpty() && vertical && dy > dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = !deck }
+                    !isExpanded && !downOnBubble && dy > dp(22) && vertical -> expand()
                     // swipe sideways, either direction: hide the pill into the cutout (the same swipe on the cutout shows it again)
                     !isExpanded && abs(dx) > dp(40) && !vertical -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); userHidden = true; applyTargets() }
                     abs(dx) < slop * 2 && abs(dy) < slop * 2 -> {
