@@ -41,8 +41,12 @@ data class Geometry(val centerX: Int, val top: Int, val holeW: Int, val pillH: I
                 rect = Rect(size.x / 2 - w / 2, t, size.x / 2 + w / 2, t + h)
             }
             val margin = (3 * d).toInt()
-            val top = max(0, rect.top - margin) + (cfg.yOffsetDp * d).toInt()
-            val bottom = rect.bottom + margin + (cfg.yOffsetDp * d).toInt()
+            var top = max(0, rect.top - margin) + (cfg.yOffsetDp * d).toInt()
+            var bottom = rect.bottom + margin + (cfg.yOffsetDp * d).toInt()
+            // The island must never render above the physical top of the screen: anything higher is simply cut off.
+            // Shift the whole pill down instead, so a very negative vertical offset bottoms out flush with the top edge.
+            val clamp = max(0, -top)
+            top += clamp; bottom += clamp
             val pillH = max(bottom - top + (cfg.heightTrimDp * d).toInt(), (12 * d).toInt())
             return Geometry(rect.centerX(), top, rect.width() + margin, pillH, size.x, size.y)
         }

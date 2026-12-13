@@ -61,6 +61,7 @@ class IslandView(context: Context) : ViewGroup(context) {
                 if (rp != null) bind(rp, rawExtras) else applyTargets()
             } else applyTargets()
             if (old.bubbleSizeDp != v.bubbleSizeDp || old.bubbleExtraWDp != v.bubbleExtraWDp || old.bubbleExtraHDp != v.bubbleExtraHDp) requestLayout()   // the bubbles' measured glyph size follows the geometry
+            if (old.topClearanceDp != v.topClearanceDp) { requestLayout(); sTop.snap(sTop.target) }   // the window moves instantly; the pill must not lag behind or it shows cut
             retintSurface(false)
             invalidate()
         }
