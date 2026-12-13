@@ -60,7 +60,7 @@ class IslandView(context: Context) : ViewGroup(context) {
                 if (vizChanged) { card?.let { endInput(); removeView(it) }; card = null; cardFamily = -2 }
                 if (rp != null) bind(rp, rawExtras) else applyTargets()
             } else applyTargets()
-            if (old.bubbleSizeDp != v.bubbleSizeDp) requestLayout()   // the bubbles' measured glyph size follows the diameter
+            if (old.bubbleSizeDp != v.bubbleSizeDp || old.bubbleExtraWDp != v.bubbleExtraWDp || old.bubbleExtraHDp != v.bubbleExtraHDp) requestLayout()   // the bubbles' measured glyph size follows the geometry
             retintSurface(false)
             invalidate()
         }
@@ -477,7 +477,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         if (p == null && extras.isNotEmpty() && !userHidden && !suppressed && !lockHidden && !fullscreenHidden && config.enabled && anchorX >= 0) {
             // only the bubbles take touches; the folded pill over the camera does not
             val right = pillScreenCx() - holeW / 2
-            val left = (bubbleCx(pillCx(), extras.size - 1) - bubbleD() / 2f - dp(6)).toInt() + (pillScreenCx() - pillCx().toInt())
+            val left = (bubbleCx(pillCx(), extras.size - 1) - bubbleW() / 2f - dp(6)).toInt() + (pillScreenCx() - pillCx().toInt())
             return android.graphics.Rect(left, 0, right, pillH + dp(6))
         }
         if (p == null || suppressed || lockHidden || fullscreenHidden || !config.enabled || anchorX < 0) return null
@@ -493,7 +493,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         val ccx = if (expanded) anchorX else pillScreenCx()
         var left = ccx - w / 2 - slop
         val right = ccx + w / 2 + slop
-        if (!expanded && extras.isNotEmpty()) left = min(left, (bubbleCx(pillCx(), extras.size - 1) - bubbleD() / 2f - dp(6)).toInt() + (pillScreenCx() - pillCx().toInt()))
+        if (!expanded && extras.isNotEmpty()) left = min(left, (bubbleCx(pillCx(), extras.size - 1) - bubbleW() / 2f - dp(6)).toInt() + (pillScreenCx() - pillCx().toInt()))
         val top = if (expanded) expTop().toInt() else 0
         return android.graphics.Rect(left, top, right, top + h + slop)
     }
@@ -501,10 +501,13 @@ class IslandView(context: Context) : ViewGroup(context) {
     /** Bubble center X: always one gap to the left of the pill's CURRENT left edge, so it never overlaps the expanded card. */
     private fun bubbleBaseW(): Float = if (primary == null) holeW.toFloat() else compactW.toFloat()
     /** Centre of the nearest bubble (one gap left of the pill's current left edge). */
-    private fun bubbleFirstCx(pillCx: Float) = pillCx - max(sW.value, bubbleBaseW()) / 2f - dp(8) - bubbleD() / 2f
+    private fun bubbleFirstCx(pillCx: Float) = pillCx - max(sW.value, bubbleBaseW()) / 2f - dp(8) - bubbleW() / 2f
 
     /** Bubble diameter and centre Y, from the bubble size / position sliders. */
     private fun bubbleD(): Float = (pillH + dp(config.bubbleSizeDp)).coerceAtLeast(dp(16)).toFloat()
+    /** Bubble width / height (the size slider plus the extra width / height sliders); unequal values make the bubble a pill. */
+    private fun bubbleW(): Float = (bubbleD() + dp(config.bubbleExtraWDp)).coerceAtLeast(dp(10))
+    private fun bubbleH(): Float = (bubbleD() + dp(config.bubbleExtraHDp)).coerceAtLeast(dp(10))
     private fun bubbleCy(): Float = pillH / 2f + dp(config.bubbleYOffsetDp)
     private fun bubbleXd(): Float = dp(config.bubbleXOffsetDp).toFloat()
 
@@ -514,12 +517,12 @@ class IslandView(context: Context) : ViewGroup(context) {
      */
     private fun bubbleStep(pillCx: Float): Float {
         val n = extras.size
-        val normal = bubbleD() + dp(6)
+        val normal = bubbleW() + dp(6)
         if (n <= 1) return normal
-        val stacked = bubbleD() * 0.56f
+        val stacked = bubbleW() * 0.56f
         val want = normal + (stacked - normal) * sOv.value.coerceIn(0f, 1f)
-        val room = bubbleFirstCx(pillCx) - (dpf(BUBBLE_CLOCK_SAFE_DP) - winLeftPx) - bubbleD() / 2f   // limit is a screen x; the view is window-relative
-        return min(want, max(bubbleD() * 0.38f, room / (n - 1)))
+        val room = bubbleFirstCx(pillCx) - (dpf(BUBBLE_CLOCK_SAFE_DP) - winLeftPx) - bubbleW() / 2f   // limit is a screen x; the view is window-relative
+        return min(want, max(bubbleW() * 0.38f, room / (n - 1)))
     }
 
     /** Depth of bubble i in the stack: 1 for the nearest, smaller and dimmer further back (only while stacked). */
@@ -531,12 +534,11 @@ class IslandView(context: Context) : ViewGroup(context) {
      * one in front of it (the pill surface draws over them via z order).
      */
     private fun bubbleCx(pillCx: Float, i: Int): Float {
-        val spaced = bubbleFirstCx(pillCx) - i * (bubbleD() + dp(6))
+        val spaced = bubbleFirstCx(pillCx) - i * (bubbleW() + dp(6))
         val ov = sOv.value.coerceIn(0f, 1f)
         if (!config.stackIcons || ov <= 0.001f) return spaced + bubbleXd()
-        val bd = bubbleD()
         val peek = (dpf(12f) - i * dpf(5f)).coerceAtLeast(dpf(2f))
-        val tucked = pillCx - max(sW.value, bubbleBaseW()) / 2f + bd / 2f - peek
+        val tucked = pillCx - max(sW.value, bubbleBaseW()) / 2f + bubbleW() / 2f - peek
         return spaced + (tucked - spaced) * ov + bubbleXd()
     }
 
@@ -678,7 +680,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         setMeasuredDimension(w, h)
         lead.measure(MeasureSpec.makeMeasureSpec(leadSize, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(leadSize, MeasureSpec.EXACTLY))
         trail.measure(MeasureSpec.makeMeasureSpec(trailW, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(pillH, MeasureSpec.EXACTLY))
-        val bs = (bubbleD() * 0.58f).toInt()
+        val bs = (min(bubbleW(), bubbleH()) * 0.58f).toInt()
         bubbles.forEach { it.measure(MeasureSpec.makeMeasureSpec(bs, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(bs, MeasureSpec.EXACTLY)) }
         card?.measure(MeasureSpec.makeMeasureSpec(expandedW(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(max(cardH, 1), MeasureSpec.EXACTLY))
     }
@@ -702,6 +704,7 @@ class IslandView(context: Context) : ViewGroup(context) {
     // ---- charging animation: battery-level energy fill, shimmer, rising sparks, pulsing bolt halo, outward ripples ----
     private val fxP = Paint(Paint.ANTI_ALIAS_FLAG)
     private val fxPath = Path()
+    private val bRect = RectF()
 
     private fun chargePct(a: IslandActivity): Int = a.trailingText?.filter { it.isDigit() }?.toIntOrNull()?.coerceIn(0, 100) ?: 100
 
@@ -792,23 +795,28 @@ class IslandView(context: Context) : ViewGroup(context) {
             // each bubble paints its own surface right before its glyph, so overlapping bubbles stack cleanly
             val b = sBs[bi].value
             if (b > 0.01f) {
-                val bd = bubbleD()
+                val k = max(0f, b) * bubbleDepth(bi)
                 val bcx = bubbleCx(pillCx(), bi)
                 val bcy = bubbleCy()
-                val br = bd / 2f * max(0f, b) * bubbleDepth(bi)
+                val hw = bubbleW() / 2f * k
+                val hh = bubbleH() / 2f * k
+                val rad = min(hw, hh)
                 val ov = sOv.value.coerceIn(0f, 1f)
                 if (ov > 0.02f && bi < extras.size - 1) {
                     // dark separation ring: this bubble looks cut out of the one tucked behind it
                     fxP.style = Paint.Style.STROKE; fxP.strokeWidth = dpf(2.2f)
                     fxP.color = ((0xB0 * ov * b.coerceIn(0f, 1f)).toInt() shl 24)
-                    canvas.drawCircle(bcx, bcy, br + dpf(1.1f), fxP)
+                    val g = dpf(1.1f)
+                    bRect.set(bcx - hw - g, bcy - hh - g, bcx + hw + g, bcy + hh + g)
+                    canvas.drawRoundRect(bRect, rad + g, rad + g, fxP)
                 }
-                drawSurface(canvas, bcx - br, bcy - br, bcx + br, bcy + br, br, b, tintFor(extras.getOrNull(bi)))
+                drawSurface(canvas, bcx - hw, bcy - hh, bcx + hw, bcy + hh, rad, b, tintFor(extras.getOrNull(bi)))
                 if (ov > 0.02f) {
                     // fine accent hairline so each bubble in the stack keeps its own colour
                     fxP.style = Paint.Style.STROKE; fxP.strokeWidth = dpf(1f)
                     fxP.color = ((0x73 * ov * b.coerceIn(0f, 1f)).toInt() shl 24) or ((extras.getOrNull(bi)?.accent ?: Color.WHITE) and 0x00FFFFFF)
-                    canvas.drawCircle(bcx, bcy, br - dpf(0.5f), fxP)
+                    bRect.set(bcx - hw, bcy - hh, bcx + hw, bcy + hh)
+                    canvas.drawRoundRect(bRect, max(0f, rad - dpf(0.5f)), max(0f, rad - dpf(0.5f)), fxP)
                 }
             }
             return super.drawChild(canvas, child, drawingTime)
@@ -837,11 +845,11 @@ class IslandView(context: Context) : ViewGroup(context) {
     }
     /** Index of the extra bubble under the touch, or -1. */
     private fun hitBubble(x: Float, y: Float): Int {
-        val r = bubbleD() / 2f + dp(6)
+        val hw = bubbleW() / 2f + dp(6); val hh = bubbleH() / 2f + dp(6)
         for (i in extras.indices) {
             if (sBs[i].value < 0.5f) continue
-            val dx = x - bubbleCx(pillCx(), i); val dy = y - bubbleCy()
-            if (dx * dx + dy * dy <= r * r) return i
+            val dx = kotlin.math.abs(x - bubbleCx(pillCx(), i)); val dy = kotlin.math.abs(y - bubbleCy())
+            if (dx <= hw && dy <= hh) return i
         }
         return -1
     }

@@ -80,6 +80,9 @@ data class IslandConfig(
     /** Horizontal / vertical offset in dp applied to every activity bubble. */
     val bubbleXOffsetDp: Int = 0,
     val bubbleYOffsetDp: Int = 0,
+    /** Extra width / height in dp on top of the bubble size; unequal values stretch the bubble into a pill. */
+    val bubbleExtraWDp: Int = 0,
+    val bubbleExtraHDp: Int = 0,
 ) {
     companion object {
         /** Shown in the app status and in the SystemUI hook log, to verify which build is really running. */
@@ -127,6 +130,7 @@ data class IslandConfig(
                 maxActivities = i("maxActivities", d.maxActivities).coerceIn(2, 5), stackIcons = b("stackIcons", d.stackIcons),
                 bubbleSizeDp = i("bubbleSizeDp", d.bubbleSizeDp).coerceIn(-20, 40), bubbleXOffsetDp = i("bubbleXOffsetDp", d.bubbleXOffsetDp).coerceIn(-150, 150),
                 bubbleYOffsetDp = i("bubbleYOffsetDp", d.bubbleYOffsetDp).coerceIn(-60, 60),
+                bubbleExtraWDp = i("bubbleExtraWDp", d.bubbleExtraWDp).coerceIn(-60, 120), bubbleExtraHDp = i("bubbleExtraHDp", d.bubbleExtraHDp).coerceIn(-60, 120),
                 liveApps = (m["liveApps"] as? Collection<*>)?.filterIsInstance<String>()?.toSet() ?: d.liveApps,
             )
         }
