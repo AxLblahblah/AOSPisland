@@ -55,6 +55,14 @@ data class IslandConfig(
     val showAllOngoing: Boolean = false,
     /** Every regular (non-ongoing) app notification from the phone: Phone Link, Gemini, ChatGPT, YouTube, etc. */
     val showAllNotifications: Boolean = true,
+    /** Verification codes open an island card with a Copy button (ported from the Samsung dynamic-island module). */
+    val codeCards: Boolean = true,
+    /** Copy a detected verification code to the clipboard as soon as it arrives (marked sensitive on Android 13+). */
+    val autoCopyCode: Boolean = false,
+    /** Delivery / parcel / ride / navigation wordings become staged cards driven by the built-in rule file. */
+    val stageCards: Boolean = true,
+    /** Read progress that apps only write as text ("73%", "12 MB / 40 MB") into the progress bar. */
+    val textProgress: Boolean = true,
     /** System mode: no app (including newly installed ones) gets a notification icon in the status bar; the island/Now Bar carries it. */
     val hideAllStatusIcons: Boolean = true,
     val showCharging: Boolean = true,
@@ -130,6 +138,8 @@ data class IslandConfig(
                 showRecord = b("showRecord", d.showRecord), hideNativeRecordChip = b("hideNativeRecordChip", d.hideNativeRecordChip),
                 showProgress = b("showProgress", d.showProgress), showAllOngoing = b("showAllOngoing", d.showAllOngoing),
                 showAllNotifications = b("showAllNotifications", d.showAllNotifications),
+                codeCards = b("codeCards", d.codeCards), autoCopyCode = b("autoCopyCode", d.autoCopyCode),
+                stageCards = b("stageCards", d.stageCards), textProgress = b("textProgress", d.textProgress),
                 hideAllStatusIcons = b("hideAllStatusIcons", d.hideAllStatusIcons),
                 showCharging = b("showCharging", d.showCharging), showFlashlight = b("showFlashlight", d.showFlashlight), showBluetooth = b("showBluetooth", d.showBluetooth), hideNativeBluetoothIcon = b("hideNativeBluetoothIcon", d.hideNativeBluetoothIcon), showRinger = b("showRinger", d.showRinger),
                 hideInLandscape = b("hideInLandscape", d.hideInLandscape), hideInFullscreen = b("hideInFullscreen", d.hideInFullscreen),

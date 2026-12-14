@@ -126,6 +126,10 @@ class MainActivity : Activity() {
         root.addView(switchRow("Media", "showMedia", true)); root.addView(switchRow("Calls", "showCalls", true)); root.addView(switchRow("Hide system call chip (system mode)", "hideNativeCallChip", true))
         root.addView(switchRow("Screen recording", "showRecord", true)); root.addView(switchRow("Hide system red screen-record chip (system mode)", "hideNativeRecordChip", true))
         root.addView(switchRow("Timers, navigation, live updates", "showLive", true)); root.addView(switchRow("Downloads & other progress", "showProgress", true)); root.addView(switchRow("All ongoing notifications (noisy)", "showAllOngoing", false)); root.addView(switchRow("All app notifications (Phone Link, Gemini, ChatGPT, YouTube...)", "showAllNotifications", true)); root.addView(switchRow("Hide status-bar icons for all apps, incl. new ones (system mode)", "hideAllStatusIcons", true)); root.addView(switchRow("Charging", "showCharging", true)); root.addView(switchRow("Flashlight", "showFlashlight", true))
+        root.addView(switchRow("Verification-code cards (Copy button)", "codeCards", true))
+        root.addView(switchRow("Auto-copy verification codes", "autoCopyCode", false))
+        root.addView(switchRow("Stage cards: deliveries, parcels, rides, navigation", "stageCards", true))
+        root.addView(switchRow("Progress from notification text (\"73%\", \"12 MB / 40 MB\")", "textProgress", true))
         root.addView(switchRow("Bluetooth connected (bubble)", "showBluetooth", true)); root.addView(switchRow("Hide status-bar Bluetooth icon (system mode)", "hideNativeBluetoothIcon", true)); root.addView(switchRow("Silent / ringer mode", "showRinger", true))
 
         root.addView(sliderRow("Activities shown at once", "maxActivities", 2, 5, 3, "") { preview.config = preview.config.copy(maxActivities = it) })

@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
+import android.graphics.drawable.Drawable
 import android.hardware.camera2.CameraManager
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -868,15 +869,31 @@ class NotificationSource(private val ctx: Context, private val config: () -> Isl
         val social = anyAlert || isSocialNotification(pkg, label, cat)
         // the LSPosed / Vector "module active" status notification is permanent: only their real alerts belong in the island
         if (ongoing && !promoted && LsposedNotif.matches(sbn)) return null
+        // ---- Smart cards (ported from sampple-korea/dynamicisland, MIT): verification-code cards with a
+        // Copy button, and stage cards for delivery / parcel / ride / navigation wordings. Both are allowed
+        // through the usual visibility gates for any notification the user would actually see, so an SMS
+        // code card works even with the generic notification feed off. ----
+        val combined = NotifText.joined(n)
+        val visible = n.priority > Notification.PRIORITY_MIN || ongoing || promoted || social
+        if (cfg.codeCards && pkg != "com.android.systemui" && visible) {
+            OtpDetector.detect(combined)?.let { return codeCard(sbn, n, pkg, title, text, label, it, cfg) }
+        }
+        if (cfg.stageCards && max <= 0 && !progressIndeterminate && visible) {
+            IslandRules.firstHit(pkg.lowercase(), combined)?.let { return stageCard(sbn, n, pkg, title, text, label, it) }
+        }
         if (!ongoing && !promoted && !social) return null
         // downloads / uploads / installs: ongoing notification carrying a progress bar (determinate or not)
         val hasProgress = max > 0 || progressIndeterminate
         val transfer = cfg.showProgress && hasProgress && (ongoing || cat == Notification.CATEGORY_PROGRESS)
+        // Progress some apps write only as text ("73%", "12.4 MB / 40 MB") instead of a real bar
+        // (ported from sampple-korea/dynamicisland's TextProgress detector).
+        val textProg = if (cfg.textProgress && !hasProgress && (ongoing || cat == Notification.CATEGORY_PROGRESS))
+            TextProgress.detect(combined) else -1
         // A completed transfer can leave its notification posted; do not keep its island activity alive.
         if (transfer && progress >= 1f) return null
-        val accepted = social || promoted || chrono || special || allowed || transfer || cfg.showAllOngoing
+        val accepted = social || promoted || chrono || special || allowed || transfer || cfg.showAllOngoing || textProg >= 0
         if (!accepted) return null
-        if (!social && cfg.liveApps.isNotEmpty() && !allowed && !promoted && !chrono && !special && !transfer && !cfg.showAllOngoing) return null
+        if (!social && cfg.liveApps.isNotEmpty() && !allowed && !promoted && !chrono && !special && !transfer && !cfg.showAllOngoing && textProg < 0) return null
 
         val icon = try { pm.getApplicationIcon(pkg) } catch (ignored: Throwable) { null }
         val accent = if (n.color != 0) brighten(n.color) else ORANGE
@@ -888,13 +905,14 @@ class NotificationSource(private val ctx: Context, private val config: () -> Isl
             f
         }
         val actions = (n.actions ?: emptyArray()).filter { it !== replyAct }.take(3).map { act -> ActivityAction(ActionKind.CUSTOM, act.title?.toString() ?: "") { sendPi(act.actionIntent) } }
+        val effProgress = if (progress >= 0f) progress else if (textProg >= 0) textProg / 100f else -1f
         return IslandActivity(
             id = "live:" + sbn.key, kind = Kind.LIVE, priority = if (social) 65 else 60, reply = replyFn,
             title = title.ifBlank { label }, subtitle = if (title.isBlank()) text else text.ifBlank { label }, icon = icon, accent = accent,
             surfaceColor = if (n.color != 0) n.color else ArtColor.fromDrawable(icon),
-            progress = progress, indeterminateProgress = transfer && progressIndeterminate, hasChrono = chrono, chronoBase = base, chronoCountDown = countDown,
+            progress = effProgress, indeterminateProgress = transfer && progressIndeterminate, hasChrono = chrono, chronoBase = base, chronoCountDown = countDown,
             trailingText = ex.getCharSequence("android.shortCriticalText")?.toString()
-                ?: if (progress >= 0f && !chrono) "${(progress * 100).toInt()}%" else null,
+                ?: if (effProgress >= 0f && !chrono) "${(effProgress * 100).toInt()}%" else null,
             actions = actions, contentIntent = n.contentIntent, packageName = pkg,
         )
     }
@@ -957,6 +975,76 @@ class NotificationSource(private val ctx: Context, private val config: () -> Isl
             } else pi.send()
             true
         } catch (_: Throwable) { false }
+    }
+
+    // ---- smart cards (ported from sampple-korea/dynamicisland, MIT) ----
+
+    /** The last code auto-copied, so a re-posted notification does not copy twice. */
+    private var lastAutoCode: String? = null
+
+    private fun appLabel(pkg: String): String = try {
+        ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (_: Throwable) { pkg }
+
+    private fun appIcon(pkg: String): Drawable? = try { ctx.packageManager.getApplicationIcon(pkg) } catch (_: Throwable) { null }
+
+    private fun copyCode(code: String) {
+        try {
+            val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val cd = android.content.ClipData.newPlainText("code", code)
+            if (Build.VERSION.SDK_INT >= 33) {
+                try {
+                    val extra = android.os.PersistableBundle()
+                    extra.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                    cd.description.extras = extra
+                } catch (_: Throwable) { }
+            }
+            cm.setPrimaryClip(cd)
+        } catch (_: Throwable) { }
+    }
+
+    /** A verification code opens its own card with a Copy button; optionally copied at once. */
+    private fun codeCard(sbn: StatusBarNotification, n: Notification, pkg: String, title: String, text: String,
+                         label: String, match: OtpDetector.Match, cfg: IslandConfig): IslandActivity {
+        if (cfg.autoCopyCode && match.code != lastAutoCode) {
+            lastAutoCode = match.code
+            copyCode(match.code)
+        }
+        val icon = appIcon(pkg)
+        val acts = ArrayList<ActivityAction>()
+        acts.add(ActivityAction(ActionKind.CUSTOM, "Copy") { copyCode(match.code) })
+        (n.actions ?: emptyArray()).take(2).forEach { act ->
+            acts.add(ActivityAction(ActionKind.CUSTOM, act.title?.toString() ?: "") { sendPi(act.actionIntent) })
+        }
+        return IslandActivity(
+            id = "code:" + sbn.key, kind = Kind.LIVE, priority = 88,
+            title = title.ifBlank { label }, subtitle = if (text.isBlank()) "Verification code" else text,
+            icon = icon, accent = if (n.color != 0) brighten(n.color) else BLUE,
+            surfaceColor = if (n.color != 0) n.color else ArtColor.fromDrawable(icon),
+            trailingText = match.display(),
+            actions = acts, contentIntent = n.contentIntent, packageName = pkg,
+        )
+    }
+
+    /** A delivery / parcel / ride / navigation wording becomes a staged card from the built-in rule file. */
+    private fun stageCard(sbn: StatusBarNotification, n: Notification, pkg: String, title: String, text: String,
+                          label: String, hit: IslandRules.Hit): IslandActivity {
+        val status = IslandRules.statusText(hit.rule.id, hit.stage)
+        val icon = appIcon(pkg)
+        val prog = if (hit.percent >= 0f) hit.percent
+            else (hit.stage.toFloat() / hit.rule.maxStage.toFloat()).coerceIn(0f, 1f)
+        val acts = (n.actions ?: emptyArray()).take(3).map { act ->
+            ActivityAction(ActionKind.CUSTOM, act.title?.toString() ?: "") { sendPi(act.actionIntent) }
+        }
+        return IslandActivity(
+            id = "stage:" + sbn.key + ":" + hit.rule.id, kind = Kind.LIVE, priority = 68,
+            title = title.ifBlank { label }, subtitle = text.ifBlank { status ?: label },
+            icon = icon, accent = if (n.color != 0) brighten(n.color) else BLUE,
+            surfaceColor = if (n.color != 0) n.color else ArtColor.fromDrawable(icon),
+            progress = prog,
+            trailingText = hit.distance ?: status ?: "${(prog * 100).toInt()}%",
+            actions = acts, contentIntent = n.contentIntent, packageName = pkg,
+        )
     }
 
     private fun placeCall(number: String) {
