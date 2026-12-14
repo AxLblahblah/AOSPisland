@@ -43,7 +43,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 31) DynamicColors.applyIfAvailable(this)
         val anchor = View(this)   // MaterialColors resolves theme attributes through a view
         fun mColor(attr: Int) = MaterialColors.getColor(anchor, attr)
-        mint = mColor(com.google.android.material.R.attr.colorPrimary)
+        mint = mColor(androidx.appcompat.R.attr.colorPrimary)   // colorPrimary is declared by appcompat, not material
         muted = mColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
         onSurf = mColor(com.google.android.material.R.attr.colorOnSurface)
         panel = mColor(com.google.android.material.R.attr.colorSurfaceContainerHigh)
@@ -465,7 +465,7 @@ class MainActivity : Activity() {
         val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; addView(title, LinearLayout.LayoutParams(0, -2, 1f)); addView(valTxt) }
         val bar = Slider(this).apply {   // M3 slider, tinted with the dynamic primary
             valueFrom = min.toFloat(); valueTo = max.toFloat(); stepSize = 1f; value = cur.coerceIn(min, max).toFloat()
-            tickVisible = false
+            setTickVisible(false)
             setPadding(dp(8), dp(4), dp(8), dp(4))
             addOnChangeListener { _, v, fromUser ->
                 val i = v.toInt(); valTxt.text = "$i$unit"
