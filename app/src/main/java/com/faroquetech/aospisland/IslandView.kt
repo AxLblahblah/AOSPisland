@@ -689,8 +689,9 @@ class IslandView(context: Context) : ViewGroup(context) {
             else -> { tw = compactW.toFloat(); th = pillH.toFloat(); tr = th / 2f }
         }
         val grow = tw * th > sW.target * sH.target
-        // slightly firmer spring on the way back, softer overshoot on the way out (feels like iOS)
-        val damp = if (grow) 0.74f else 0.84f
+        // slightly firmer spring on the way back, softer overshoot on the way out (feels like iOS);
+        // with the iOS-motion toggle on, grow even bouncier to match the real island's pop
+        val damp = if (grow) (if (config.iosMotion) 0.70f else 0.74f) else 0.84f
         sW.dampingRatio = damp; sH.dampingRatio = damp; sR.dampingRatio = 0.9f
         sW.target = tw; sH.target = th; sR.target = tr
         sTop.target = if (expanded) max(expTop(), topPadPx().toFloat()) else topPadPx().toFloat()
@@ -892,7 +893,20 @@ class IslandView(context: Context) : ViewGroup(context) {
     override fun dispatchDraw(canvas: Canvas) {
         // the compact pill sits at the offset position; while the card opens it glides back to the cutout's centre
         val cx = pillCx() + (cardCx() - pillCx()) * sP.value.coerceIn(0f, 1f)
-        val w = max(0f, sW.value); val h = max(0f, sH.value); val rad = min(sR.value, min(w, h) / 2f)
+        var w = max(0f, sW.value); var h = max(0f, sH.value); var rad = min(sR.value, min(w, h) / 2f)
+        // iOS-style squash & stretch: the shell stretches along the axis it is moving in and squashes
+        // across it, easing back to 1 as the springs settle (velocity is zero at rest).
+        if (config.iosMotion) {
+            val vw = abs(sW.velocity); val vh = abs(sH.velocity)
+            val a = ((vw + vh * 0.5f) / dpf(1600f)).coerceIn(0f, 0.055f)
+            if (a > 0.0015f) {
+                val vertical = vh > vw * 1.3f
+                val sx = if (vertical) 1f - a * 0.65f else 1f + a
+                val sy = if (vertical) 1f + a else 1f - a * 0.65f
+                w *= sx; h *= sy
+                rad = min(rad, min(w, h) / 2f)
+            }
+        }
         shapeRect.set(cx - w / 2f, sTop.value, cx + w / 2f, sTop.value + h)
         shapePath.reset(); shapePath.addRoundRect(shapeRect, rad, rad, Path.Direction.CW)
         if (primary != null) drawSurface(canvas, shapeRect.left, shapeRect.top, shapeRect.right, shapeRect.bottom, rad, 1f, surfaceCur)

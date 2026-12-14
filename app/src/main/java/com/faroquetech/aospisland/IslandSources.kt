@@ -1,6 +1,7 @@
 package com.faroquetech.aospisland
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.bluetooth.BluetoothDevice
 import android.content.BroadcastReceiver
@@ -21,8 +22,12 @@ import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.service.notification.StatusBarNotification
+import android.telephony.ServiceState
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyManager
 import android.telecom.TelecomManager
 
 private const val GREEN = 0xFF30D158.toInt()
@@ -168,6 +173,23 @@ class SystemEventsSource(private val ctx: Context, private val controller: Islan
     private var softApWifi: WifiManager? = null
     private var tetherCallback: Any? = null
     private var tetherMgr: Any? = null
+
+    // ---- Shima-style extra alerts + privacy indicators ----
+    private var lastPowerSave: Boolean? = null
+    private var lastDndOn: Boolean? = null
+    private var lastRotationLocked: Boolean? = null
+    private var lastOutOfService: Boolean? = null
+    private var batteryFullShown = false
+    private var rotationObserver: android.database.ContentObserver? = null
+    private var teleCb: Any? = null
+    private var teleMgr: TelephonyManager? = null
+    private var appOpsCb: android.app.AppOpsManager.OnOpActiveChangedListener? = null
+    private var activeMic = false
+    private var activeCam = false
+    private var micSince = 0L
+    private var camSince = 0L
+    private var micPkg: String? = null
+    private var camPkg: String? = null
     /** Client counts pushed by the system callbacks; -1 = never reported. */
     private var softApClients = -1
     private var tetherClients = -1
@@ -228,6 +250,9 @@ class SystemEventsSource(private val ctx: Context, private val controller: Islan
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED); addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED); addAction("android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"); addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
             addAction("android.net.wifi.WIFI_AP_STATE_CHANGED")
+            addAction(Intent.ACTION_BATTERY_CHANGED)
+            addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
         }
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, f)
         hotspotOn = null
@@ -237,6 +262,8 @@ class SystemEventsSource(private val ctx: Context, private val controller: Islan
         startTorch()
         handler.removeCallbacks(hotspotPoll)
         hotspotPoll.run()
+        startAlerts()
+        startPrivacy()
     }
 
     fun stop() {
@@ -244,6 +271,8 @@ class SystemEventsSource(private val ctx: Context, private val controller: Islan
         unregisterSoftApCallback()
         unregisterTetheringCallback()
         stopTorch()
+        stopAlerts()
+        stopPrivacy()
         try { ctx.unregisterReceiver(receiver) } catch (ignored: Throwable) { }
         controller.set("hotspot", emptyList())
         btDevices.clear(); btLevels.clear(); controller.set("btconn", emptyList())
@@ -554,7 +583,166 @@ class SystemEventsSource(private val ctx: Context, private val controller: Islan
                 }
                 controller.pushTransient(IslandActivity("ringer", Kind.RINGER, 70, title = title, trailingText = title, accent = color, transient = true), 2600L)
             }
+            Intent.ACTION_BATTERY_CHANGED -> if (cfg.extraAlerts) {
+                val status = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                if (status == BatteryManager.BATTERY_STATUS_FULL) {
+                    if (!batteryFullShown) {
+                        batteryFullShown = true
+                        controller.pushTransient(IslandActivity("battery_full", Kind.CHARGING, 82, title = "Battery full", trailingText = "100", accent = GREEN, transient = true), 3500L)
+                    }
+                } else batteryFullShown = false
+            }
+            PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> if (cfg.extraAlerts) {
+                val on = (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+                if (lastPowerSave != null && on != lastPowerSave)
+                    controller.pushTransient(IslandActivity("power_save", Kind.CHARGING, 78, title = "Battery saver", trailingText = if (on) "On" else "Off", accent = if (on) ORANGE else GREEN, transient = true), 2800L)
+                lastPowerSave = on
+            }
+            NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> if (cfg.extraAlerts) {
+                val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                val on = try { nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL } catch (_: Throwable) { false }
+                if (lastDndOn != null && on != lastDndOn)
+                    controller.pushTransient(IslandActivity("dnd", Kind.RINGER, 74, title = "Do not disturb", trailingText = if (on) "On" else "Off", accent = if (on) ORANGE else Color.WHITE, transient = true), 2800L)
+                lastDndOn = on
+            }
         }
+    }
+
+    // ---- Shima-style extra alerts: rotation lock + no signal (need listeners, not broadcasts) ----
+
+    private fun startAlerts() {
+        try {
+            if (lastPowerSave == null) lastPowerSave = (ctx.getSystemService(Context.POWER_SERVICE) as PowerManager).isPowerSaveMode
+            if (lastDndOn == null) lastDndOn = try {
+                (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+            } catch (_: Throwable) { false }
+        } catch (ignored: Throwable) { }
+        try {
+            val o = object : android.database.ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean) = rotationChanged()
+            }
+            rotationObserver = o
+            ctx.contentResolver.registerContentObserver(
+                android.provider.Settings.System.getUriFor(android.provider.Settings.System.ACCELEROMETER_ROTATION), false, o)
+            if (lastRotationLocked == null) rotationSeed()
+        } catch (ignored: Throwable) { }
+        try { startSignal() } catch (ignored: Throwable) { }
+    }
+
+    private fun rotationSeed() {
+        lastRotationLocked = try {
+            android.provider.Settings.System.getInt(ctx.contentResolver, android.provider.Settings.System.ACCELEROMETER_ROTATION, 1) == 0
+        } catch (_: Throwable) { null }
+    }
+
+    private fun rotationChanged() {
+        handler.post {
+            val prev = lastRotationLocked
+            rotationSeed()
+            val locked = lastRotationLocked
+            if (config().extraAlerts && prev != null && locked != null && locked != prev)
+                controller.pushTransient(IslandActivity("rotlock", Kind.RINGER, 70, title = "Rotation", trailingText = if (locked) "Locked" else "Unlocked", accent = if (locked) ORANGE else Color.WHITE, transient = true), 2600L)
+        }
+    }
+
+    private fun startSignal() {
+        val tm = ctx.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
+        teleMgr = tm
+        if (Build.VERSION.SDK_INT >= 31) {
+            val cb = object : TelephonyCallback(), TelephonyCallback.ServiceStateListener {
+                override fun onServiceStateChanged(serviceState: ServiceState) { serviceStateChanged(serviceState) }
+            }
+            teleCb = cb
+            tm.registerTelephonyCallback(ctx.mainExecutor, cb)
+        } else {
+            @Suppress("DEPRECATION")
+            val pl = object : android.telephony.PhoneStateListener() {
+                override fun onServiceStateChanged(serviceState: ServiceState?) { serviceState?.let { serviceStateChanged(it) } }
+            }
+            teleCb = pl
+            tm.listen(pl, android.telephony.PhoneStateListener.LISTEN_SERVICE_STATE)
+        }
+    }
+
+    private fun serviceStateChanged(ss: ServiceState) {
+        handler.post {
+            val out = try { ss.state != ServiceState.STATE_IN_SERVICE } catch (_: Throwable) { false }
+            if (config().extraAlerts && lastOutOfService == false && out)
+                controller.pushTransient(IslandActivity("nosignal", Kind.RINGER, 72, title = "No signal", trailingText = "No service", accent = RED, transient = true), 2800L)
+            lastOutOfService = out
+        }
+    }
+
+    private fun stopAlerts() {
+        rotationObserver?.let { try { ctx.contentResolver.unregisterContentObserver(it) } catch (ignored: Throwable) { } }
+        rotationObserver = null
+        try {
+            if (Build.VERSION.SDK_INT >= 31) teleCb?.let { cb -> teleMgr?.unregisterTelephonyCallback(cb as TelephonyCallback) }
+            @Suppress("DEPRECATION")
+            else teleCb?.let { cb -> teleMgr?.listen(cb as android.telephony.PhoneStateListener, android.telephony.PhoneStateListener.LISTEN_NONE) }
+        } catch (ignored: Throwable) { }
+        teleCb = null; teleMgr = null
+    }
+
+    // ---- Shima-style privacy: microphone / camera in use ----
+
+    private fun startPrivacy() {
+        if (Build.VERSION.SDK_INT < 29) return
+        try {
+            val aom = ctx.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager
+            val cb = object : android.app.AppOpsManager.OnOpActiveChangedListener {
+                override fun onOpActiveChanged(op: Int, uid: Int, packageName: String, active: Boolean) {
+                    handler.post { onPrivacyOp(op, packageName, active) }
+                }
+            }
+            aom.startWatchingActive(
+                intArrayOf(android.app.AppOpsManager.OP_RECORD_AUDIO, android.app.AppOpsManager.OP_CAMERA),
+                ctx.mainExecutor, cb)
+            appOpsCb = cb
+        } catch (ignored: Throwable) { }
+    }
+
+    private fun onPrivacyOp(op: Int, pkg: String, active: Boolean) {
+        val mic = op == android.app.AppOpsManager.OP_RECORD_AUDIO
+        if (mic) {
+            activeMic = active; micPkg = pkg; if (active) micSince = SystemClock.elapsedRealtime()
+        } else {
+            activeCam = active; camPkg = pkg; if (active) camSince = SystemClock.elapsedRealtime()
+        }
+        if (!config().showPrivacy) return
+        publishPrivacy(mic)
+    }
+
+    private fun publishPrivacy(mic: Boolean) {
+        val active = if (mic) activeMic else activeCam
+        val key = if (mic) "mic" else "camera"
+        if (!active) { controller.set(key, emptyList()); return }
+        val pkg = if (mic) micPkg else camPkg
+        val label = pkg?.let {
+            try { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(it, 0)).toString() } catch (_: Throwable) { null }
+        }
+        val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            android.net.Uri.fromParts("package", pkg ?: "", null)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val pi = try { PendingIntent.getActivity(ctx, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT) } catch (_: Throwable) { null }
+        controller.set(key, listOf(IslandActivity(
+            id = key, kind = Kind.LIVE, priority = 76,
+            title = if (mic) "Microphone" else "Camera",
+            subtitle = if (label != null) "Used by $label" else "In use",
+            accent = if (mic) GREEN else BLUE,
+            hasChrono = true,
+            chronoBase = if (mic) micSince else camSince,
+            contentIntent = pi,
+        )))
+    }
+
+    private fun stopPrivacy() {
+        try {
+            val aom = ctx.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager
+            appOpsCb?.let { aom.stopWatchingActive(it) }
+        } catch (ignored: Throwable) { }
+        appOpsCb = null
+        activeMic = false; activeCam = false
+        controller.set("mic", emptyList()); controller.set("camera", emptyList())
     }
 }
 

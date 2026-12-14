@@ -131,6 +131,8 @@ class MainActivity : Activity() {
         root.addView(switchRow("Stage cards: deliveries, parcels, rides, navigation", "stageCards", true))
         root.addView(switchRow("Progress from notification text (\"73%\", \"12 MB / 40 MB\")", "textProgress", true))
         root.addView(switchRow("Bluetooth connected (bubble)", "showBluetooth", true)); root.addView(switchRow("Hide status-bar Bluetooth icon (system mode)", "hideNativeBluetoothIcon", true)); root.addView(switchRow("Silent / ringer mode", "showRinger", true))
+        root.addView(switchRow("Mic / camera in use indicator", "showPrivacy", true))
+        root.addView(switchRow("Extra alerts (battery full, saver, DND, rotation lock, no signal)", "extraAlerts", true))
 
         root.addView(sliderRow("Activities shown at once", "maxActivities", 2, 5, 3, "") { preview.config = preview.config.copy(maxActivities = it) })
         root.addView(appPickerRow("Auto-expand for apps", "autoExpandApps"))
@@ -155,6 +157,7 @@ class MainActivity : Activity() {
         root.addView(section("FEEL"))
         root.addView(sliderRow("Animation speed", "animSpeed", 50, 200, 100, "%", float = true))
         root.addView(switchRow("Blur transitions (Android 12+)", "blur", true)); root.addView(switchRow("Haptic feedback", "haptics", true)); root.addView(switchRow("Tap expands the island (instead of opening the app)", "tapExpands", true))
+        root.addView(switchRow("iOS squash & stretch motion", "iosMotion", true))
         root.addView(switchRow("Hide in landscape", "hideInLandscape", true)); root.addView(switchRow("Hide in fullscreen apps (experimental)", "hideInFullscreen", false))
         root.addView(switchRow("Start on boot (overlay mode)", "startOnBoot", true))
 

@@ -99,6 +99,12 @@ data class IslandConfig(
     val bubbleExtraHDp: Int = 0,
     /** Extra drawing room (dp) above the island: the window grows upward so taller bubbles / a raised island are not clipped. */
     val topClearanceDp: Int = 0,
+    /** iOS-style squash & stretch: the pill deforms along its motion and eases back as springs settle. */
+    val iosMotion: Boolean = true,
+    /** Island shows a card with a live timer while any app is using the microphone or camera. */
+    val showPrivacy: Boolean = true,
+    /** Shima-style extra alerts: battery full, battery saver, do-not-disturb, rotation lock, no signal. */
+    val extraAlerts: Boolean = true,
 ) {
     companion object {
         /** Shown in the app About screen and in the SystemUI hook log, to verify which build is really running. */
@@ -151,6 +157,7 @@ data class IslandConfig(
                 bubbleYOffsetDp = i("bubbleYOffsetDp", d.bubbleYOffsetDp).coerceIn(-60, 60),
                 bubbleExtraWDp = i("bubbleExtraWDp", d.bubbleExtraWDp).coerceIn(-60, 120), bubbleExtraHDp = i("bubbleExtraHDp", d.bubbleExtraHDp).coerceIn(-60, 120),
                 topClearanceDp = i("topClearanceDp", d.topClearanceDp).coerceIn(0, 100),
+                iosMotion = b("iosMotion", d.iosMotion), showPrivacy = b("showPrivacy", d.showPrivacy), extraAlerts = b("extraAlerts", d.extraAlerts),
                 liveApps = (m["liveApps"] as? Collection<*>)?.filterIsInstance<String>()?.toSet() ?: d.liveApps,
                 autoExpandApps = (m["autoExpandApps"] as? Collection<*>)?.filterIsInstance<String>()?.toSet() ?: d.autoExpandApps,
             )
