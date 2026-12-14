@@ -2,10 +2,8 @@ package com.faroquetech.aospisland
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.*
-import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.view.WindowManager
 import android.net.Uri
@@ -17,14 +15,22 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.DynamicColors
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
 import java.text.DateFormat
 import java.util.Date
 
 class MainActivity : Activity() {
-    private val bg = Color.rgb(10, 13, 18)
-    private val panel = Color.rgb(17, 22, 30)
-    private val mint = Color.rgb(114, 229, 213)
-    private val muted = Color.rgb(158, 169, 185)
+    // Material You palette, resolved from the (dynamic-colored) M3 theme in onCreate
+    private var bg = Color.rgb(10, 13, 18)
+    private var panel = Color.rgb(17, 22, 30)
+    private var mint = Color.rgb(114, 229, 213)
+    private var muted = Color.rgb(158, 169, 185)
+    private var onSurf = Color.WHITE
     private val prefs by lazy { IslandConfig.prefs(this) }
     private lateinit var preview: IslandView
     private lateinit var previewController: IslandController
@@ -32,6 +38,15 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Material You: take the whole M3 theme's palette from the user's wallpaper when supported
+        DynamicColors.applyToActivitiesIfAvailable(application)
+        if (Build.VERSION.SDK_INT >= 31) DynamicColors.applyIfAvailable(this)
+        val mR = com.google.android.material.R.attr
+        mint = MaterialColors.getColor(this, mR.colorPrimary)
+        muted = MaterialColors.getColor(this, mR.colorOnSurfaceVariant)
+        onSurf = MaterialColors.getColor(this, mR.colorOnSurface)
+        panel = MaterialColors.getColor(this, mR.colorSurfaceContainerHigh)
+        bg = MaterialColors.getColor(this, android.R.attr.colorBackground)
         window.statusBarColor = bg; window.navigationBarColor = bg
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
@@ -65,12 +80,12 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(24), dp(18), dp(36)); clipToPadding = false }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleCol.addView(label("AOSP Island", 34f, Color.WHITE, bold = true).apply { letterSpacing = -.02f })
+        titleCol.addView(label("AOSP Island", 34f, onSurf, bold = true).apply { letterSpacing = -.02f })
         titleCol.addView(label("Live activities for your status bar", 15f, muted).apply { setPadding(0, dp(6), 0, 0) })
         header.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(label("About", 14f, mint, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(dp(16), dp(10), dp(16), dp(10)); isClickable = true
-            background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(0xFF161D27.toInt()); setStroke(dp(1), 0xFF263140.toInt()) }
+            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(panel); setStroke(dp(1), tinted(onSurf, 0.14f)) }
             setOnClickListener { showAbout() }
         })
         root.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(20) })
@@ -152,7 +167,7 @@ class MainActivity : Activity() {
         root.addView(button("System-mode window layer: ${windowTypeName(prefs.getInt("windowType", 2014))} (tap to change)") { b ->
             val order = intArrayOf(2014, 2017, 2040, 2041, 2024); val cur = prefs.getInt("windowType", 2014)
             val next = order[(order.indexOf(cur).coerceAtLeast(0) + 1) % order.size]
-            put("windowType", next); (b as Button).text = "System-mode window layer: ${windowTypeName(next)} (tap to change)"
+            put("windowType", next); (b as TextView).text = "System-mode window layer: ${windowTypeName(next)} (tap to change)"
         })
 
         groupRows(root)
@@ -166,7 +181,7 @@ class MainActivity : Activity() {
         root.addView(label("‹  Back", 15f, mint, bold = true).apply {
             setPadding(dp(4), dp(8), dp(16), dp(8)); isClickable = true; setOnClickListener { closeAbout() }
         })
-        root.addView(label("About", 34f, Color.WHITE, bold = true).apply { letterSpacing = -.02f; setPadding(0, dp(14), 0, 0) })
+        root.addView(label("About", 34f, onSurf, bold = true).apply { letterSpacing = -.02f; setPadding(0, dp(14), 0, 0) })
         root.addView(label("AOSP Island · v${IslandConfig.VERSION} · build ${IslandConfig.BUILD}", 15f, muted).apply { setPadding(0, dp(6), 0, dp(10)) })
 
         root.addView(aboutRow("AOSP Island", "Dynamic-island style live activities for your AOSP ROM: media, calls, timers, downloads, notifications with inline reply, charging, Bluetooth, hotspot and a lock-screen Now Bar."))
@@ -193,7 +208,7 @@ class MainActivity : Activity() {
         root.addView(section("SUPPORT THE PROJECT"))
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(16)); tag = "row"
-            addView(label("Made with love ❤", 17f, Color.WHITE, bold = true))
+            addView(label("Made with love ❤", 17f, onSurf, bold = true))
             addView(label("AOSP Island is free, and it is built and polished in my spare time. If it makes your phone feel a little more alive and you would like to say thanks, a small donation helps me keep improving it and shipping new updates. It is completely optional, the app stays free for everyone. Thank you for being here!", 14f, muted).apply { setPadding(0, dp(8), 0, 0); setLineSpacing(0f, 1.15f) })
         })
         root.addView(button("Donate with PayPal", primary = true) {
@@ -215,7 +230,7 @@ class MainActivity : Activity() {
     private fun aboutRow(title: String, value: String): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(14), dp(18), dp(14)); tag = "row"
         addView(label(title, 12f, muted))
-        addView(label(value, 15f, Color.WHITE).apply { setPadding(0, dp(4), 0, 0); setLineSpacing(0f, 1.1f) })
+        addView(label(value, 15f, onSurf).apply { setPadding(0, dp(4), 0, 0); setLineSpacing(0f, 1.1f) })
     }
 
     /** Collapses consecutive setting rows into one rounded card with hairline dividers. */
@@ -227,11 +242,11 @@ class MainActivity : Activity() {
             if (v.tag == "row") {
                 val c = card ?: LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = GradientDrawable().apply { setColor(panel); cornerRadius = dp(24).toFloat(); setStroke(dp(1), 0xFF1E2733.toInt()) }
+                    background = GradientDrawable().apply { setColor(panel); cornerRadius = dp(28).toFloat(); setStroke(dp(1), tinted(onSurf, 0.08f)) }   // expressive large radius
                     clipToOutline = true
                     root.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2); bottomMargin = dp(2) })
                 }.also { card = it }
-                if (c.childCount > 0) c.addView(View(this).apply { setBackgroundColor(0xFF1F2833.toInt()) }, LinearLayout.LayoutParams(-1, dp(1)).apply { marginStart = dp(16) })
+                if (c.childCount > 0) c.addView(View(this).apply { setBackgroundColor(tinted(onSurf, 0.10f)) }, LinearLayout.LayoutParams(-1, dp(1)).apply { marginStart = dp(16) })
                 c.addView(v, LinearLayout.LayoutParams(-1, -2))
             } else { card = null; root.addView(v) }
         }
@@ -324,7 +339,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .create()
         dialog.setOnShowListener {
-            dialog.window?.setBackgroundDrawable(rounded(0xFF171E27.toInt(), 24))
+            dialog.window?.setBackgroundDrawable(rounded(panel, 24))   // expressive large-radius M3 dialog surface
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.apply { setTextColor(mint); isAllCaps = false }
             dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)?.apply { setTextColor(muted); isAllCaps = false }
         }
@@ -351,8 +366,8 @@ class MainActivity : Activity() {
     private fun demoRow(vararg items: Pair<String, () -> Unit>): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         items.forEach { (t, f) -> addView(TextView(this@MainActivity).apply {
-            text = t; gravity = Gravity.CENTER; textSize = 12f; setTextColor(Color.WHITE); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            background = GradientDrawable().apply { setColor(0xFF161D27.toInt()); cornerRadius = dp(16).toFloat(); setStroke(dp(1), 0xFF222C39.toInt()) }; setPadding(dp(4), dp(12), dp(4), dp(12)); setOnClickListener { f() }
+            text = t; gravity = Gravity.CENTER; textSize = 12f; setTextColor(onSurf); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            background = GradientDrawable().apply { setColor(tinted(mint, 0.10f)); cornerRadius = dp(18).toFloat(); setStroke(dp(1), tinted(mint, 0.25f)) }; setPadding(dp(4), dp(12), dp(4), dp(12)); setOnClickListener { f() }
         }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(3); marginEnd = dp(3); topMargin = dp(3); bottomMargin = dp(3) }) }
     }
 
@@ -375,19 +390,19 @@ class MainActivity : Activity() {
         letterSpacing = .14f; setPadding(dp(6), dp(30), dp(6), dp(10))
     }
 
-    private fun button(t: String, primary: Boolean = false, onClick: (View) -> Unit) = Button(this).apply {
-        text = t; isAllCaps = false; textSize = 15f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setTextColor(if (primary) 0xFF06201C.toInt() else Color.WHITE); gravity = Gravity.CENTER
-        backgroundTintList = null
-        background = GradientDrawable().apply {
-            cornerRadius = dp(20).toFloat()
-            if (primary) setColor(mint) else { setColor(0xFF161D27.toInt()); setStroke(dp(1), 0xFF263140.toInt()) }
+    /** M3 button: filled (primary) / tonal, fully-rounded expressive shape, colored by Material You. */
+    private fun button(t: String, primary: Boolean = false, onClick: (View) -> Unit) =
+        (if (primary) MaterialButton(this, null, 0, com.google.android.material.R.style.Widget_Material3_Button)
+         else MaterialButton(this, null, 0, com.google.android.material.R.style.Widget_Material3_Button_TonalButton)).apply {
+            text = t; isAllCaps = false; textSize = 15f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            stateListAnimator = null; elevation = dp(0).toFloat()
+            insetTop = dp(6); insetBottom = dp(6)
+            // expressive: full pill shape (M3 2.0 style corner)
+            shapeAppearanceModel = shapeAppearanceModel.toBuilder().setAllCornerSizes(dp(26).toFloat()).build()
+            setOnClickListener(onClick)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) }
         }
-        minHeight = dp(54); minimumHeight = dp(54); stateListAnimator = null; elevation = dp(0).toFloat()
-        setPadding(dp(18), dp(12), dp(18), dp(12))
-        setOnClickListener(onClick)
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) }
-    }
 
     /** Settings row that opens a multi-select list of installed apps; the chosen packages are stored as a StringSet. */
     private fun appPickerRow(t: String, key: String): View {
@@ -397,7 +412,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(13), dp(14), dp(13)); tag = "row"
-            addView(TextView(this@MainActivity).apply { text = t; setTextColor(Color.WHITE); textSize = 14f; includeFontPadding = false }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(TextView(this@MainActivity).apply { text = t; setTextColor(onSurf); textSize = 14f; includeFontPadding = false }, LinearLayout.LayoutParams(0, -2, 1f))
             addView(sub)
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) }
         }
@@ -415,7 +430,7 @@ class MainActivity : Activity() {
         val names = apps.map { it.first }.toTypedArray()
         val sel = (prefs.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
         val checked = apps.map { it.second in sel }.toBooleanArray()
-        AlertDialog.Builder(this)
+        MaterialAlertDialogBuilder(this)
             .setTitle("Auto-expand for apps")
             .setMultiChoiceItems(names, checked) { _, which, isChecked -> if (isChecked) sel.add(apps[which].second) else sel.remove(apps[which].second) }
             .setPositiveButton("Save") { _, _ ->
@@ -430,58 +445,35 @@ class MainActivity : Activity() {
     private fun switchRow(t: String, key: String, def: Boolean, after: ((Boolean) -> Unit)? = null) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(16), dp(13), dp(14), dp(13)); tag = "row"
-        val text = TextView(this@MainActivity).apply { this.text = t; setTextColor(Color.WHITE); textSize = 14f; includeFontPadding = false; setLineSpacing(dp(2).toFloat(), 1f) }
+        val text = TextView(this@MainActivity).apply { this.text = t; setTextColor(onSurf); textSize = 14f; includeFontPadding = false; setLineSpacing(dp(2).toFloat(), 1f) }
         addView(text, LinearLayout.LayoutParams(0, -2, 1f))
-        addView(Switch(this@MainActivity).apply {
+        addView(MaterialSwitch(this@MainActivity).apply {   // M3 switch, auto-tinted with the dynamic primary
             isChecked = prefs.getBoolean(key, def)
-            showText = false
-            thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(0xFF071513.toInt(), 0xFFB8C1CA.toInt()))
-            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(mint, 0xFF46515D.toInt()))
             setOnCheckedChangeListener { _, on -> put(key, on); after?.invoke(on) }
-        }, LinearLayout.LayoutParams(dp(54), dp(42)).apply { marginStart = dp(10) })
+        }, LinearLayout.LayoutParams(dp(56), -2).apply { marginStart = dp(10); gravity = Gravity.CENTER_VERTICAL })
     }
 
     private fun sliderRow(t: String, key: String, min: Int, max: Int, def: Int, unit: String, float: Boolean = false, onChange: ((Int) -> Unit)? = null): View {
         val cur = if (float) (prefs.getFloat(key, def / 100f) * 100).toInt() else prefs.getInt(key, def)
-        val title = label(t, 14f, Color.WHITE)
-        val value = label("$cur$unit", 12f, mint, bold = true).apply {
+        val title = label(t, 14f, onSurf)
+        val valTxt = label("$cur$unit", 12f, mint, bold = true).apply {
             gravity = Gravity.CENTER
-            background = rounded(0xFF1B2D2B.toInt(), 12)
+            background = rounded(tinted(mint, 0.14f), 12)
             setPadding(dp(11), dp(5), dp(11), dp(5))
         }
-        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; addView(title, LinearLayout.LayoutParams(0, -2, 1f)); addView(value) }
-        val bar = SeekBar(this).apply {
-            this.max = max - min; progress = (cur - min).coerceIn(0, max - min)
-            // thick rounded track with a mint gradient fill and a white thumb with a soft mint halo
-            val track = GradientDrawable().apply { setColor(0xFF242D39.toInt()); cornerRadius = dp(4).toFloat() }
-            val fill = android.graphics.drawable.ClipDrawable(
-                GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF3FBFAE.toInt(), mint)).apply { cornerRadius = dp(4).toFloat() },
-                Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
-            progressDrawable = android.graphics.drawable.LayerDrawable(arrayOf(track, fill)).apply {
-                setId(0, android.R.id.background); setId(1, android.R.id.progress)
-                for (i in 0..1) { setLayerHeight(i, dp(8)); setLayerGravity(i, Gravity.CENTER_VERTICAL) }
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; addView(title, LinearLayout.LayoutParams(0, -2, 1f)); addView(valTxt) }
+        val bar = Slider(this).apply {   // M3 slider, tinted with the dynamic primary
+            valueFrom = min.toFloat(); valueTo = max.toFloat(); stepSize = 1f; value = cur.coerceIn(min, max).toFloat()
+            tickVisible = false
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            addOnChangeListener { _, v, fromUser ->
+                val i = v.toInt(); valTxt.text = "$i$unit"
+                if (fromUser) { if (float) put(key, i / 100f) else put(key, i); onChange?.invoke(i) }
             }
-            val halo = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x3372E5D5); setSize(dp(32), dp(32)) }
-            val knob = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE); setSize(dp(20), dp(20)) }
-            thumb = android.graphics.drawable.LayerDrawable(arrayOf(halo, knob)).apply {
-                setLayerGravity(0, Gravity.CENTER); setLayerGravity(1, Gravity.CENTER)
-                setLayerSize(0, dp(32), dp(32)); setLayerSize(1, dp(20), dp(20))
-            }
-            splitTrack = false
-            thumbOffset = 0
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    val v = p + min; value.text = "$v$unit"
-                    if (fromUser) { if (float) put(key, v / 100f) else put(key, v); onChange?.invoke(v) }
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(8)); tag = "row"
-            addView(heading); addView(bar, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(4) })
+            addView(heading); addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
     }
 
@@ -490,8 +482,8 @@ class MainActivity : Activity() {
         val names = listOf("AMOLED", "Liquid", "Frost", "Material You", "Adaptive")
         val btns = ArrayList<TextView>()
         fun refresh(sel: Int) = btns.forEachIndexed { i, b ->
-            b.background = rounded(if (i == sel) 0xFF31534F.toInt() else 0xFF1C2430.toInt(), 14)
-            b.setTextColor(if (i == sel) 0xFFB8FFF2.toInt() else muted)
+            b.background = rounded(if (i == sel) tinted(mint, 0.20f) else tinted(onSurf, 0.07f), 18)
+            b.setTextColor(if (i == sel) mint else muted)
             b.typeface = Typeface.create("sans-serif-medium", if (i == sel) Typeface.BOLD else Typeface.NORMAL)
         }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(12), dp(12), dp(12)); tag = "row" }
@@ -517,5 +509,7 @@ class MainActivity : Activity() {
     }
 
     private fun rounded(color: Int, r: Int) = android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
+    /** Same color with a fixed alpha, for tonal (expressive) chips and value badges. */
+    private fun tinted(c: Int, a: Float) = Color.argb((255 * a).toInt(), Color.red(c), Color.green(c), Color.blue(c))
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }

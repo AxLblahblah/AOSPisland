@@ -67,4 +67,6 @@ android {
 dependencies {
     // Xposed API is provided by LSPosed at runtime; this is a compile-only stub.
     compileOnly project(':xposed-stub')
+    // Material 3 (incl. the expressive-era component updates) + Material You dynamic color for the app UI.
+    implementation 'com.google.android.material:material:1.13.0'
 }
