@@ -200,29 +200,78 @@ class TrailView(context: Context) : View(context) {
 }
 
 /** Thin rounded progress/seek bar. */
-class SeekBarView(context: Context) : View(context) {
+/**
+ * M3 Expressive "wavy progress indicator": the played portion of the track is a traveling sine wave whose
+ * amplitude eases in while the media is playing (or while dragging) and settles flat when idle — the same
+ * active-indicator behavior as Material 3 Expressive progress indicators. Drag-to-seek unchanged.
+ */
+open class SeekBarView(context: Context) : View(context) {
     var fraction = 0f; set(v) { field = v.coerceIn(0f, 1f); invalidate() }
     var color = Color.WHITE; set(v) { field = v; invalidate() }
     var onSeek: ((Float) -> Unit)? = null
     var dragging = false; private set
+    /** True while the thing the bar measures is "running" (media playing, transfer ongoing): the wave lives. */
+    var playing = false
+        set(v) { field = v; if (v) kickWave() }
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rect = RectF()
     private val d = resources.displayMetrics.density
+    private var amp = 0f          // current wave amplitude in px (0 = flat line)
+    private var phase = 0f        // traveling phase of the wave
+    private var lastNs = 0L
+    private var running = false
+
+    private fun maxAmp() = (if (dragging) 4f else 2.8f) * d
+    private fun kickWave() { if (running || !isAttachedToWindow) return; running = true; lastNs = 0L; postOnAnimation(stepper) }
+    private val stepper = object : Runnable {
+        override fun run() {
+            if (!isAttachedToWindow) { running = false; return }
+            val now = System.nanoTime()
+            val dt = if (lastNs == 0L) 0.016f else ((now - lastNs) / 1e9f).coerceIn(0f, 0.05f)
+            lastNs = now
+            phase += dt * 5.5f
+            val target = if (playing || dragging) maxAmp() else 0f
+            amp += (target - amp) * (dt * 9f).coerceIn(0f, 1f)   // ease toward the target amplitude
+            invalidate()
+            if (amp > 0.15f || playing || dragging) postOnAnimation(this)
+            else { running = false; amp = 0f; invalidate() }
+        }
+    }
 
     override fun onDraw(c: Canvas) {
-        val th = (if (dragging) 8f else 5f) * d; val cy = height / 2f
-        rect.set(0f, cy - th / 2f, width.toFloat(), cy + th / 2f)
-        p.color = 0x33FFFFFF; c.drawRoundRect(rect, th / 2f, th / 2f, p)
-        rect.right = max(th, width * fraction); p.color = color; c.drawRoundRect(rect, th / 2f, th / 2f, p)
+        val cy = height / 2f
+        // the flat, thinner inactive track runs the full width
+        val trackTh = 2.5f * d
+        p.style = Paint.Style.FILL; p.color = 0x2EFFFFFF
+        rect.set(0f, cy - trackTh / 2f, width.toFloat(), cy + trackTh / 2f)
+        c.drawRoundRect(rect, trackTh / 2f, trackTh / 2f, p)
+        // the active (played) portion: a wavy line with round tips whose amplitude breathes
+        val end = max(2f, width * fraction)
+        p.style = Paint.Style.STROKE; p.color = color
+        p.strokeWidth = (if (dragging) 4.5f else 3f) * d
+        p.strokeCap = Paint.Cap.ROUND; p.strokeJoin = Paint.Join.ROUND
+        if (amp < 0.3f) {
+            c.drawLine(0f, cy, end, cy, p)
+        } else {
+            val lambda = 20f * d
+            val k = (2.0 * Math.PI / lambda).toFloat()
+            val path = android.graphics.Path()
+            var x = 0f
+            path.moveTo(0f, cy + amp * kotlin.math.sin(0f - phase))
+            val step = 2.5f * d
+            while (x < end) { x += step; val xe = min(x, end); path.lineTo(xe, cy + amp * kotlin.math.sin(k * xe - phase)) }
+            c.drawPath(path, p)
+        }
+        p.style = Paint.Style.FILL
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (onSeek == null) return false
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { dragging = true; parent?.requestDisallowInterceptTouchEvent(true); fraction = e.x / width; invalidate() }
+            MotionEvent.ACTION_DOWN -> { dragging = true; parent?.requestDisallowInterceptTouchEvent(true); fraction = e.x / width; kickWave(); invalidate() }
             MotionEvent.ACTION_MOVE -> fraction = e.x / width
             MotionEvent.ACTION_UP -> { dragging = false; fraction = e.x / width; onSeek?.invoke(fraction) }
-            MotionEvent.ACTION_CANCEL -> { dragging = false; invalidate() }
+            MotionEvent.ACTION_CANCEL -> { dragging = false; kickWave(); invalidate() }
         }
         return true
     }

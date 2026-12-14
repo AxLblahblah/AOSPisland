@@ -79,6 +79,7 @@ class MediaCard(ctx: Context, onAction: (ActivityAction) -> Unit, private var sh
         if (a.art != null) art.setBitmap(a.art) else if (a.icon != null) art.setDrawable(a.icon) else art.setGlyph(Glyph.PLAY, a.accent)
         if (showViz) wave.setWave(a.accent, a.playing, realtime, vizDp / 22f)
         seek.color = a.accent
+        seek.playing = a.playing   // M3 expressive: the wavy indicator only lives while the music does
         play.set(if (a.playing) Glyph.PAUSE else Glyph.PLAY, Color.WHITE)
         bindBtn(prev, actionOf(a, ActionKind.PREV)); bindBtn(play, actionOf(a, ActionKind.PLAYPAUSE)); bindBtn(next, actionOf(a, ActionKind.NEXT))
         seekEnabled = a.seek != null && a.durationMs > 0
@@ -233,7 +234,7 @@ class LiveCard(ctx: Context, onAction: (ActivityAction) -> Unit) : Card(ctx, onA
         title.text = a.title; sub.text = a.subtitle; sub.visibility = if (a.subtitle.isBlank()) GONE else VISIBLE
         if (a.icon != null) icon.setDrawable(a.icon) else icon.setGlyph(if (a.kind == Kind.RECORD) Glyph.REC else if (a.hasChrono) Glyph.TIMER else Glyph.LIVE, a.accent)
         right.setTextColor(a.accent); bar.color = a.accent
-        bar.visibility = if (a.progress >= 0f) VISIBLE else GONE; if (a.progress >= 0f) bar.fraction = a.progress
+        bar.visibility = if (a.progress >= 0f) VISIBLE else GONE; if (a.progress >= 0f) { bar.fraction = a.progress; bar.playing = a.progress < 1f }
         actions.removeAllViews()
         val shown = a.actions.filter { it.kind == ActionKind.CUSTOM && it.label.isNotBlank() }.take(3)
         actions.visibility = if (shown.isEmpty()) GONE else VISIBLE
