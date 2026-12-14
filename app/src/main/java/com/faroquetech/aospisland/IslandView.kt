@@ -43,6 +43,8 @@ class IslandView(context: Context) : ViewGroup(context) {
     var onSwap: ((IslandActivity) -> Unit)? = null
     var onClear: ((IslandActivity) -> Unit)? = null
     var onExpandedChanged: ((Boolean) -> Unit)? = null
+    /** Diagnostics: one line per brand-new activity while "Auto-expand for apps" has entries (host reports it to the app). */
+    var onAutoExpandDebug: ((String) -> Unit)? = null
     /** The host makes the island window focusable while a card text field is being typed in (keyboard), and not focusable again after. */
     var onInputMode: ((Boolean) -> Unit)? = null
     private var inputMode = false
@@ -62,7 +64,8 @@ class IslandView(context: Context) : ViewGroup(context) {
             } else applyTargets()
             if (old.bubbleSizeDp != v.bubbleSizeDp || old.bubbleExtraWDp != v.bubbleExtraWDp || old.bubbleExtraHDp != v.bubbleExtraHDp) requestLayout()   // the bubbles' measured glyph size follows the geometry
             if (old.topClearanceDp != v.topClearanceDp) { requestLayout(); sTop.snap(sTop.target) }   // the window moves instantly; the pill must not lag behind or it shows cut
-            if (old.hideInFullscreen && !v.hideInFullscreen && fullscreenHidden) { fullscreenHidden = false }   // feature switched off: never stay hidden
+            // feature switched off: never stay hidden (runs after the applyTargets above, so re-apply explicitly)
+            if (fullscreenHidden && !v.hideInFullscreen) { fullscreenHidden = false; applyTargets() }
             retintSurface(false)
             invalidate()
         }
@@ -95,6 +98,8 @@ class IslandView(context: Context) : ViewGroup(context) {
     private var mode = Mode.COMPACT
     private var initialized = false
     private var fullscreenHidden = false
+    /** Uptime of the last window resize we asked for ourselves; insets arriving just after are suspect. */
+    private var lastSelfResizeAt = 0L
 
     // ---- children ----
     private val lead = LeadView(context)
@@ -297,7 +302,12 @@ class IslandView(context: Context) : ViewGroup(context) {
         setOnApplyWindowInsetsListener { v, insets ->
             if (Build.VERSION.SDK_INT >= 30 && config.hideInFullscreen) {
                 val hidden = !insets.isVisible(WindowInsets.Type.statusBars())
-                if (hidden != fullscreenHidden) { fullscreenHidden = hidden; applyTargets() }
+                // Growing / shrinking the window (tap-to-expand, collapse, notification swap) triggers an extra
+                // insets dispatch that some ROMs misreport as "status bar hidden". Ignore a hidden verdict that
+                // arrives right after one of our own resizes; real fullscreen apps stay hidden far longer.
+                val freshResize = SystemClock.uptimeMillis() - lastSelfResizeAt < 800
+                if (!hidden) { if (fullscreenHidden) { fullscreenHidden = false; applyTargets() } }
+                else if (!freshResize && !fullscreenHidden) { fullscreenHidden = true; applyTargets() }
             }
             v.onApplyWindowInsets(insets)
         }
@@ -324,20 +334,25 @@ class IslandView(context: Context) : ViewGroup(context) {
         primary = p; extras = rawExtras.map { styled(it) }
         if (p != null) {
             val isNew = old == null || old.id != p.id
-            // ringing calls always auto-expand; apps the user picked in "Auto-expand for apps" do too
-            val autoExp = p.autoExpand || config.autoExpandApps.contains(p.packageName)
-            val oldAutoExp = old != null && (old.autoExpand || config.autoExpandApps.contains(old.packageName))
+            // ringing calls always auto-expand; apps the user picked in "Auto-expand for apps" do too.
+            // Package names are matched case-insensitively: a few feed paths lowercase sbn.packageName,
+            // while the picker stores the PackageManager's original casing.
+            fun picked(pkg: String?) = pkg != null && config.autoExpandApps.any { it.equals(pkg, ignoreCase = true) }
+            val autoExp = p.autoExpand || picked(p.packageName)
+            val oldAutoExp = old != null && (old.autoExpand || picked(old.packageName))
             if (isNew) endInput()
             // a new activity (or a call that starts ringing) always brings a manually hidden pill back
             if (isNew || (old != null && autoExp && !oldAutoExp)) userHidden = false
             if (isNew) {
                 mode = if (autoExp && p.expandable) Mode.EXPANDED else Mode.COMPACT
+                if (config.autoExpandApps.isNotEmpty()) onAutoExpandDebug?.invoke(
+                    "autoexp: pkg=${p.packageName} picked=${picked(p.packageName)} expandable=${p.expandable} -> ${if (autoExp && p.expandable) "expanded" else "compact"}")
                 if (old != null) { sW.velocity += dpf(220f); sH.velocity += dpf(60f) }  // little "pulse" when switching
                 if (p.kind == Kind.LIVE) flashAt = SystemClock.uptimeMillis()   // attention flash for a new notification / flashlight
                 if (mode == Mode.EXPANDED) haptic(HapticFeedbackConstants.CONTEXT_CLICK)
             } else {
                 if (mode == Mode.EXPANDED && (!p.expandable || (old!!.ringing && !p.ringing))) mode = Mode.COMPACT
-                else if (mode == Mode.COMPACT && autoExp && !oldAutoExp) mode = Mode.EXPANDED
+                else if (mode == Mode.COMPACT && autoExp && p.expandable && !oldAutoExp) mode = Mode.EXPANDED
             }
             ensureCard(p)
             bindContents(p)
@@ -641,6 +656,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         winW = screenW   // fixed: the window never changes width or x
         if (nh != winH) {
             winH = nh
+            lastSelfResizeAt = SystemClock.uptimeMillis()
             onSizeNeeded?.invoke(winW, nh)
         }
         onTouchBounds?.invoke(touchBounds())

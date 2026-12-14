@@ -89,6 +89,7 @@ object ZygiskBridge {
             nr.applyConfig(cfg)
         }
         val n = nr.notifications
+        nr.window.view.onAutoExpandDebug = { msg -> report(a, msg) }
         n.systemRecordStop = { stopRecording(a) }
         hookRecording(a, n)
         // keep the app's module-status line updated with the visualizer capture state while the real-time toggle is on

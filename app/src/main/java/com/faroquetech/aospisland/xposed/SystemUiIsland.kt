@@ -119,6 +119,7 @@ object SystemUiIsland {
                 report(a, "island window attached (layer ${cfg.windowType})")
                 nr.window.view.setOnTouchListener { _, ev -> if (ev.actionMasked == MotionEvent.ACTION_DOWN) report(a, "touch reached the island"); false }
                 nr.window.view.onExpandedChanged = { open -> report(a, if (open) "island expanded" else "island collapsed") }
+                nr.window.view.onAutoExpandDebug = { msg -> XposedBridge.log("AOSPIsland: $msg"); report(a, msg) }
                 try { nr.notifications.reset(listenerRef?.activeNotifications ?: posted.values.toTypedArray()) } catch (ignored: Throwable) { nr.notifications.reset(posted.values.toTypedArray()) }
                 lastDemo = b?.getString("demoCmd")
             } catch (t: Throwable) {
