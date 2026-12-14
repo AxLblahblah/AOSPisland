@@ -16,6 +16,7 @@ object VisualizerEngine {
     @Volatile private var failedUntil = 0L
     @Volatile private var lastKick = 0L
     @Volatile private var lastError: String? = null
+    private val buf = FloatArray(BANDS)   // PERF: reused capture buffer — no allocation per FFT (10x/s, forever)
     @Volatile private var amps: FloatArray? = null
     const val BANDS = 5
 
@@ -47,7 +48,6 @@ object VisualizerEngine {
                     override fun onFftDataCapture(v: android.media.audiofx.Visualizer?, fft: ByteArray?, samplingRate: Int) {
                         if (fft == null || fft.size < 12) return
                         val n = fft.size / 2 - 1
-                        val out = FloatArray(BANDS)
                         val per = (n / BANDS).coerceAtLeast(1)
                         for (b in 0 until BANDS) {
                             var peak = 0f
@@ -56,19 +56,21 @@ object VisualizerEngine {
                                 val m = kotlin.math.sqrt(re * re + im * im) / 128f
                                 if (m > peak) peak = m
                             }
-                            out[b] = peak.coerceIn(0f, 1f)
+                            buf[b] = peak.coerceIn(0f, 1f)
                         }
-                        amps = out
+                        amps = buf
                     }
                 }
-                v.setDataCaptureListener(listener, android.media.audiofx.Visualizer.getMaxCaptureRate() / 2, false, true)
+                // PERF: ~10 captures/s (max rate / 4) and a 512-point FFT — indistinguishable for 5 downsampled
+                // bars, but a fraction of the native capture + JNI + compute work per second.
+                v.setDataCaptureListener(listener, android.media.audiofx.Visualizer.getMaxCaptureRate() / 4, false, true)
                 // A fresh Visualizer can come up already enabled (Android 15 keeps the native output-mix engine
                 // active for a while); setCaptureSize is only legal while disabled, so size/enable just then and
                 // fall back to the engine's default capture size otherwise.
                 if (!v.enabled) {
                     try {
                         val range = android.media.audiofx.Visualizer.getCaptureSizeRange()
-                        v.captureSize = range[1].coerceAtMost(1024)
+                        v.captureSize = range[1].coerceAtMost(512)
                     } catch (_: Throwable) { }
                     v.enabled = true
                 }
@@ -80,7 +82,7 @@ object VisualizerEngine {
             }
         }
         main.removeCallbacks(idleStop)
-        main.postDelayed(idleStop, 8000)
+        main.postDelayed(idleStop, 5000)
     }
 
     private val idleStop = Runnable {

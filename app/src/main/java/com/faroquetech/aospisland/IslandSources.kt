@@ -132,7 +132,10 @@ class MediaSource(private val ctx: Context, private val listener: ComponentName?
                 val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: ""
                 if (md == null && title.isBlank()) continue
                 val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: md?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE) ?: md?.getString(MediaMetadata.METADATA_KEY_ALBUM) ?: ""
-                val art = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+                // PERF: apps push full-size album art (often 1000+ px). The island shows it at 24dp in the pill
+                // and 58dp on the card, so keep a small copy — cuts several MB of RAM per track.
+                val rawArt = md?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: md?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+                val art = downscaleArt(rawArt, 160)
                 val icon = if (art == null) try { ctx.packageManager.getApplicationIcon(pkg) } catch (ignored: Throwable) { null } else null
                 val tc = c.transportControls
                 val acts = st?.actions ?: 0L
@@ -158,6 +161,15 @@ class MediaSource(private val ctx: Context, private val listener: ComponentName?
         sink(out)
         handler.removeCallbacks(rebuildRunnable)
         if (needLater) handler.postDelayed(rebuildRunnable, 31_000L)
+    }
+
+    /** Keep only a small copy of album art — the island never shows it larger than 58dp. */
+    private fun downscaleArt(b: android.graphics.Bitmap?, maxPx: Int): android.graphics.Bitmap? {
+        if (b == null || b.isRecycled) return null
+        val m = maxOf(b.width, b.height)
+        if (m <= maxPx) return b
+        val s = maxPx.toFloat() / m
+        return try { android.graphics.Bitmap.createScaledBitmap(b, (b.width * s).toInt().coerceAtLeast(1), (b.height * s).toInt().coerceAtLeast(1), true) } catch (ignored: Throwable) { b }
     }
 }
 

@@ -790,6 +790,12 @@ class IslandView(context: Context) : ViewGroup(context) {
         val ca = 1f - smooth(0f, 0.35f, p)
         val xa = smooth(0.4f, 0.85f, p)
         lead.alpha = ca; trail.alpha = ca
+        // PERF: fully hide the pill content when it can't be seen (collapsed into the cutout, swiped away,
+        // fading) so every child animation loop (wave bars, visualizer) sees isShown == false and stops
+        // redrawing instead of spinning at the display refresh rate on an invisible layer.
+        val islandVisible = sA.value > 0.02f
+        lead.visibility = if (ca <= 0.02f || !islandVisible) INVISIBLE else VISIBLE
+        trail.visibility = if (ca <= 0.02f || !islandVisible) INVISIBLE else VISIBLE
         val c = card
         if (c != null) {
             c.alpha = xa; c.visibility = if (xa <= 0.01f) INVISIBLE else VISIBLE

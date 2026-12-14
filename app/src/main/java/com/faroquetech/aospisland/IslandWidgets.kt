@@ -141,6 +141,25 @@ class TrailView(context: Context) : View(context) {
     private val phase = floatArrayOf(0f, 1.3f, 2.6f, 0.7f, 1.9f)
     private val speeds = floatArrayOf(7.1f, 9.3f, 6.2f, 8.4f, 7.7f)
     private val liveLevels = FloatArray(VisualizerEngine.BANDS)
+    // PERF: the animated modes used to invalidate at the display refresh rate (60-120 fps) forever.
+    // Both now run on throttled timers and fully stop whenever the view is not shown.
+    private var waveScheduled = false
+    private val waveTick = object : Runnable {
+        override fun run() {
+            if (mode != Mode.WAVE || !playing || !isShown) { waveScheduled = false; return }
+            if (realtime) VisualizerEngine.kick()   // keep the capture session alive while the bars are visible
+            invalidate()
+            postDelayed(this, 40)   // ~25 fps: sine bars / 5-band FFT look identical, a third of the redraws
+        }
+    }
+    private var ringScheduled = false
+    private val ringTick = object : Runnable {
+        override fun run() {
+            if (mode != Mode.RING || !indeterminate || !isShown) { ringScheduled = false; return }
+            invalidate()
+            postDelayed(this, 33)   // ~30 fps spinner
+        }
+    }
     /** Drives the WAVE bars from the device's audio output when true ([VisualizerEngine]). */
     var realtime = false
     /** Scales the visualizer bar height (visualizer size setting). */
@@ -171,7 +190,7 @@ class TrailView(context: Context) : View(context) {
                 if (indeterminate) {
                     val start = (SystemClock.uptimeMillis() / 5L % 360L).toFloat() - 90f
                     c.drawArc(rect, start, 105f, false, p)
-                    if (isShown) postInvalidateOnAnimation()
+                    if (isShown && !ringScheduled) { ringScheduled = true; postDelayed(ringTick, 33) }
                 } else c.drawArc(rect, -90f, 360f * progress, false, p)
             }
             Mode.WAVE -> {
@@ -188,15 +207,16 @@ class TrailView(context: Context) : View(context) {
                     val cy = (h / 2f + topPad).coerceIn(bh / 2f, h - bh / 2f)
                     rect.set(x, cy - bh / 2f, x + bw, cy + bh / 2f); c.drawRoundRect(rect, bw / 2f, bw / 2f, p)
                 }
-                if (playing && isShown) {
-                    if (realtime) VisualizerEngine.kick()
-                    postInvalidateOnAnimation()
-                }
+                if (playing && isShown && !waveScheduled) { waveScheduled = true; postDelayed(waveTick, 40) }
             }
         }
     }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); if ((mode == Mode.WAVE && playing) || (mode == Mode.RING && indeterminate)) postInvalidateOnAnimation() }
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (mode == Mode.WAVE && playing && !waveScheduled) { waveScheduled = true; postDelayed(waveTick, 40) }
+        if (mode == Mode.RING && indeterminate && !ringScheduled) { ringScheduled = true; postDelayed(ringTick, 33) }
+    }
 }
 
 /** Thin rounded progress/seek bar. */
@@ -220,20 +240,23 @@ open class SeekBarView(context: Context) : View(context) {
     private var phase = 0f        // traveling phase of the wave
     private var lastNs = 0L
     private var running = false
+    private val wavePath = android.graphics.Path()
 
     private fun maxAmp() = (if (dragging) 4f else 2.8f) * d
     private fun kickWave() { if (running || !isAttachedToWindow) return; running = true; lastNs = 0L; postOnAnimation(stepper) }
     private val stepper = object : Runnable {
         override fun run() {
-            if (!isAttachedToWindow) { running = false; return }
+            // PERF: not shown (card closed, island hidden, screen off) -> stop the loop entirely instead of
+            // redrawing an invisible wave at the display refresh rate.
+            if (!isAttachedToWindow || !isShown) { running = false; return }
             val now = System.nanoTime()
-            val dt = if (lastNs == 0L) 0.016f else ((now - lastNs) / 1e9f).coerceIn(0f, 0.05f)
+            val dt = if (lastNs == 0L) 0.033f else ((now - lastNs) / 1e9f).coerceIn(0f, 0.05f)
             lastNs = now
             phase += dt * 5.5f
             val target = if (playing || dragging) maxAmp() else 0f
             amp += (target - amp) * (dt * 9f).coerceIn(0f, 1f)   // ease toward the target amplitude
             invalidate()
-            if (amp > 0.15f || playing || dragging) postOnAnimation(this)
+            if (amp > 0.15f || playing || dragging) postOnAnimationDelayed(this, 33)   // ~30 fps: smooth wave, a fraction of the work
             else { running = false; amp = 0f; invalidate() }
         }
     }
@@ -255,12 +278,11 @@ open class SeekBarView(context: Context) : View(context) {
         } else {
             val lambda = 20f * d
             val k = (2.0 * Math.PI / lambda).toFloat()
-            val path = android.graphics.Path()
+            val step = 5f * d   // PERF: 5dp segments instead of 2.5dp — visually identical on a 3px stroke, half the path points
+            wavePath.reset(); wavePath.moveTo(0f, cy + amp * kotlin.math.sin(0f - phase))
             var x = 0f
-            path.moveTo(0f, cy + amp * kotlin.math.sin(0f - phase))
-            val step = 2.5f * d
-            while (x < end) { x += step; val xe = min(x, end); path.lineTo(xe, cy + amp * kotlin.math.sin(k * xe - phase)) }
-            c.drawPath(path, p)
+            while (x < end) { x += step; val xe = min(x, end); wavePath.lineTo(xe, cy + amp * kotlin.math.sin(k * xe - phase)) }
+            c.drawPath(wavePath, p)
         }
         p.style = Paint.Style.FILL
     }
