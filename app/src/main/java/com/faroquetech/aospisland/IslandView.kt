@@ -66,7 +66,10 @@ class IslandView(context: Context) : ViewGroup(context) {
             if (old.bubbleSizeDp != v.bubbleSizeDp || old.bubbleExtraWDp != v.bubbleExtraWDp || old.bubbleExtraHDp != v.bubbleExtraHDp) requestLayout()   // the bubbles' measured glyph size follows the geometry
             if (old.topClearanceDp != v.topClearanceDp) { requestLayout(); sTop.snap(sTop.target) }   // the window moves instantly; the pill must not lag behind or it shows cut
             // feature switched off: never stay hidden (runs after the applyTargets above, so re-apply explicitly)
-            if (fullscreenHidden && !v.hideInFullscreen) { fullscreenHidden = false; fsHiddenStreak = 0; fsVisStreak = 0; applyTargets() }
+            if (fullscreenHidden && !v.hideInFullscreen) { fullscreenHidden = false; applyTargets() }
+            // feature just switched on: refresh the recorded verdict with a fresh dispatch so a stale one
+            // (e.g. an old post-resize lie) cannot hide the island the moment the toggle goes on
+            if (!old.hideInFullscreen && v.hideInFullscreen) try { requestApplyInsets() } catch (_: Throwable) { }
             retintSurface(false)
             invalidate()
         }
@@ -101,35 +104,41 @@ class IslandView(context: Context) : ViewGroup(context) {
     private var fullscreenHidden = false
     /** Uptime of the last window resize we asked for ourselves; insets arriving just after are suspect. */
     private var lastSelfResizeAt = 0L
-    /** Fullscreen-hide bookkeeping: consecutive agreeing reads in each direction, and when we hid. */
-    private var fsHiddenStreak = 0
-    private var fsVisStreak = 0
+    /** Fullscreen-hide bookkeeping: the latest DISPATCHED status-bar verdict and when it arrived. */
+    private var fsVerdictHidden = false
+    private var fsVerdictAt = 0L
     private var fsHiddenAt = 0L
 
     /**
-     * Fullscreen hide, poll-driven (no insets listener): every 300 ms read the status-bar visibility and only
-     * flip state after two consecutive agreeing reads — three while inside the suspect window right after a
-     * resize of our own window, which some ROMs misreport in the extra insets dispatch the resize causes.
-     * Polling means a verdict is never LOST: if a real fullscreen hide races one of our resizes, the following
-     * polls still see it and hide as soon as the suspect window passes. requestApplyInsets() during the suspect
-     * window forces a fresh dispatch so a stale cached verdict cannot stick.
+     * Fullscreen hide v3. The island's own window resizes trigger an extra insets dispatch that some ROMs use
+     * to lie ("status bar hidden" right after a tap-to-expand), and on this ROM the cached rootWindowInsets
+     * is ALWAYS wrong (claims hidden even on the home screen). So: the listener only RECORDS verdicts; this
+     * poller acts on them with time confirmation and never trusts a verdict that is younger than ~600 ms or
+     * arrived within ~900 ms of one of our own resizes — instead it forces a fresh dispatch (requestApplyInsets)
+     * so the next poll judges a re-l dispatched truth. A verdict is never lost: a real fullscreen hide that
+     * races a resize still hides as soon as the suspect window passes. A "visible" verdict unhides at once
+     * (they have always been truthful).
      */
     private val fsPoller = object : Runnable {
         override fun run() {
             if (!isAttachedToWindow) return
-            if (Build.VERSION.SDK_INT >= 30 && config.hideInFullscreen) {
-                val suspect = SystemClock.uptimeMillis() - lastSelfResizeAt < 900
-                if (suspect) try { requestApplyInsets() } catch (_: Throwable) { }
-                val vis = rootWindowInsets?.isVisible(WindowInsets.Type.statusBars()) ?: true
-                if (vis) { fsVisStreak++; fsHiddenStreak = 0 } else { fsHiddenStreak++; fsVisStreak = 0 }
-                if (!fullscreenHidden && !suspect && fsHiddenStreak >= 2) {
-                    fsHiddenAt = SystemClock.uptimeMillis(); fullscreenHidden = true; applyTargets()
-                }
-                if (fullscreenHidden && fsVisStreak >= 2 && SystemClock.uptimeMillis() - fsHiddenAt > 700) {
+            if (Build.VERSION.SDK_INT >= 30 && config.hideInFullscreen && fsVerdictAt > 0L) {
+                val now = SystemClock.uptimeMillis()
+                val sinceVerdict = now - fsVerdictAt
+                val sinceResize = now - lastSelfResizeAt
+                if (!fullscreenHidden && fsVerdictHidden) {
+                    if (sinceVerdict > 3000 || sinceResize < 900) {
+                        // stale or possibly post-resize lie: force a re-dispatch so the verdict gets refreshed;
+                        // never hide on a verdict we could not re-confirm
+                        if (sinceVerdict > 400) try { requestApplyInsets() } catch (_: Throwable) { }
+                    } else if (sinceVerdict > 500) {
+                        fsHiddenAt = now; fullscreenHidden = true; applyTargets()
+                    }
+                } else if (fullscreenHidden && !fsVerdictHidden) {
                     fullscreenHidden = false; applyTargets()
                 }
-            } else { fsHiddenStreak = 0; fsVisStreak = 0 }
-            postDelayed(this, 300)
+            }
+            postDelayed(this, 250)
         }
     }
 
@@ -332,6 +341,14 @@ class IslandView(context: Context) : ViewGroup(context) {
         addView(lead); addView(trail); bubbles.asReversed().forEach { addView(it) }   // farthest first, so the nearest bubble sits on top when they overlap
         visibility = INVISIBLE
         configureSprings()
+        // Record the DISPATCHED status-bar verdict every time one arrives. On this user's ROM the cached
+        // rootWindowInsets always claims the status bar is hidden (useless), but the dispatches themselves are
+        // truthful — so the poller below judges fullscreen state from these recorded verdicts only.
+        if (Build.VERSION.SDK_INT >= 30) setOnApplyWindowInsetsListener { v, insets ->
+            fsVerdictHidden = !insets.isVisible(WindowInsets.Type.statusBars())
+            fsVerdictAt = SystemClock.uptimeMillis()
+            v.onApplyWindowInsets(insets)
+        }
     }
 
     // =====================================================================================================
@@ -605,9 +622,7 @@ class IslandView(context: Context) : ViewGroup(context) {
      * one in front of it (the pill surface draws over them via z order).
      */
     private fun bubbleCx(pillCx: Float, i: Int): Float {
-        // "overlap" toggle: consecutive bubbles partially cover each other (nearest stays fully visible on top)
-        val step = if (config.bubbleOverlap) bubbleW() * 0.55f else bubbleW() + dp(6)
-        val spaced = bubbleFirstCx(pillCx) - i * step
+        val spaced = bubbleFirstCx(pillCx) - i * (bubbleW() + dp(6))
         // deck mode: the cards slide out from behind the island's left edge, each fanned a little further left,
         // so they visibly pile on top of one another (ColorOS style) even when there is only one bubble
         val dk = sDk.value.coerceIn(0f, 1f)
@@ -619,19 +634,14 @@ class IslandView(context: Context) : ViewGroup(context) {
             cx += (fan - cx) * dk
         }
         val ov = sOv.value.coerceIn(0f, 1f)
-        // "under the island" toggle: bubbles slide underneath the pill's left edge, the first one keeping about
-        // half of its width visible; each further bubble peeks out a little less. The pill surface draws over
-        // them (negative z), so they genuinely sit UNDER the island.
-        if (config.bubbleOverlap && ov > 0.001f) {
-            val pillLeft = pillCx - max(sW.value, bubbleBaseW()) / 2f
-            val peek = (bubbleW() * 0.5f - i * bubbleW() * 0.16f).coerceAtLeast(bubbleW() * 0.1f)
-            val tucked = pillLeft + bubbleW() / 2f - peek
+        // "Tuck bubbles under the island" (and the older stack toggle) share this path: bubbles slide deep
+        // underneath the pill's left edge, each keeping only a thin sliver visible (12dp, less further back).
+        // The pill surface draws over them (negative z), so they genuinely sit UNDER the island.
+        if ((config.stackIcons || config.bubbleOverlap) && ov > 0.001f) {
+            val peek = (dpf(12f) - i * dpf(5f)).coerceAtLeast(dpf(2f))
+            val tucked = pillCx - max(sW.value, bubbleBaseW()) / 2f + bubbleW() / 2f - peek
             cx += (tucked - cx) * ov * (1f - dk)
         }
-        if (!config.stackIcons || ov <= 0.001f) return cx + bubbleXd()
-        val peek = (dpf(12f) - i * dpf(5f)).coerceAtLeast(dpf(2f))
-        val tucked = pillCx - max(sW.value, bubbleBaseW()) / 2f + bubbleW() / 2f - peek
-        cx += (tucked - cx) * ov * (1f - dk)
         return cx + bubbleXd()
     }
 
