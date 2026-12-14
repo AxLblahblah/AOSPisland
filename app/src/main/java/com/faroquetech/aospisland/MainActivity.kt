@@ -158,6 +158,7 @@ class MainActivity : Activity() {
         root.addView(sliderRow("Animation speed", "animSpeed", 50, 200, 100, "%", float = true))
         root.addView(switchRow("Blur transitions (Android 12+)", "blur", true)); root.addView(switchRow("Haptic feedback", "haptics", true)); root.addView(switchRow("Tap expands the island (instead of opening the app)", "tapExpands", true))
         root.addView(switchRow("iOS squash & stretch motion", "iosMotion", true))
+        root.addView(sliderRow("Animation origin (0 = left, 50 = centre, 100 = right)", "animPivotPct", 0, 100, 50, "%") { preview.config = preview.config.copy(animPivotPct = it) })
         root.addView(switchRow("Hide in landscape", "hideInLandscape", true)); root.addView(switchRow("Hide in fullscreen apps (experimental)", "hideInFullscreen", false))
         root.addView(switchRow("Start on boot (overlay mode)", "startOnBoot", true))
 

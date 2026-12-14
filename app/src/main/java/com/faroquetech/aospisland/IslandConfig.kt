@@ -101,6 +101,8 @@ data class IslandConfig(
     val topClearanceDp: Int = 0,
     /** iOS-style squash & stretch: the pill deforms along its motion and eases back as springs settle. */
     val iosMotion: Boolean = true,
+    /** Horizontal origin of the island's grow/expand animation: 0 = from the left edge, 50 = centre, 100 = right. */
+    val animPivotPct: Int = 50,
     /** Island shows a card with a live timer while any app is using the microphone or camera. */
     val showPrivacy: Boolean = true,
     /** Shima-style extra alerts: battery full, battery saver, do-not-disturb, rotation lock, no signal. */
@@ -157,7 +159,8 @@ data class IslandConfig(
                 bubbleYOffsetDp = i("bubbleYOffsetDp", d.bubbleYOffsetDp).coerceIn(-60, 60),
                 bubbleExtraWDp = i("bubbleExtraWDp", d.bubbleExtraWDp).coerceIn(-60, 120), bubbleExtraHDp = i("bubbleExtraHDp", d.bubbleExtraHDp).coerceIn(-60, 120),
                 topClearanceDp = i("topClearanceDp", d.topClearanceDp).coerceIn(0, 100),
-                iosMotion = b("iosMotion", d.iosMotion), showPrivacy = b("showPrivacy", d.showPrivacy), extraAlerts = b("extraAlerts", d.extraAlerts),
+                iosMotion = b("iosMotion", d.iosMotion), animPivotPct = i("animPivotPct", d.animPivotPct).coerceIn(0, 100),
+                showPrivacy = b("showPrivacy", d.showPrivacy), extraAlerts = b("extraAlerts", d.extraAlerts),
                 liveApps = (m["liveApps"] as? Collection<*>)?.filterIsInstance<String>()?.toSet() ?: d.liveApps,
                 autoExpandApps = (m["autoExpandApps"] as? Collection<*>)?.filterIsInstance<String>()?.toSet() ?: d.autoExpandApps,
             )

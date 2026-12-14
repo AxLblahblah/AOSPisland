@@ -757,7 +757,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         val c = card
         if (c != null) {
             c.alpha = xa; c.visibility = if (xa <= 0.01f) INVISIBLE else VISIBLE
-            val s = 0.9f + 0.1f * xa; c.pivotX = c.width / 2f; c.pivotY = 0f; c.scaleX = s; c.scaleY = s; c.translationY = sTop.value
+            val s = 0.9f + 0.1f * xa; c.pivotX = c.width * config.animPivotPct.coerceIn(0, 100) / 100f; c.pivotY = 0f; c.scaleX = s; c.scaleY = s; c.translationY = sTop.value
         }
         bubbles.forEachIndexed { i, bubble ->
             val b = sBs[i].value
@@ -907,7 +907,12 @@ class IslandView(context: Context) : ViewGroup(context) {
                 rad = min(rad, min(w, h) / 2f)
             }
         }
-        shapeRect.set(cx - w / 2f, sTop.value, cx + w / 2f, sTop.value + h)
+        // Animation origin: the pill grows out of the cutout's centre by default; the slider anchors the
+        // growth at the left (0) or right (100) edge instead, for offset islands. Once the springs settle
+        // the rect is identical for every origin, so only the motion changes, never the resting place.
+        val f = config.animPivotPct.coerceIn(0, 100) / 100f
+        val pivotX = cx - sW.target / 2f + sW.target * f
+        shapeRect.set(pivotX - w * f, sTop.value, pivotX + w * (1f - f), sTop.value + h)
         shapePath.reset(); shapePath.addRoundRect(shapeRect, rad, rad, Path.Direction.CW)
         if (primary != null) drawSurface(canvas, shapeRect.left, shapeRect.top, shapeRect.right, shapeRect.bottom, rad, 1f, surfaceCur)
         primary?.let { if (it.kind == Kind.CHARGING) drawChargeFx(canvas, it, rad) }
