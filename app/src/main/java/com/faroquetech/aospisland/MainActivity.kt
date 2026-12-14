@@ -41,12 +41,13 @@ class MainActivity : Activity() {
         // Material You: take the whole M3 theme's palette from the user's wallpaper when supported
         DynamicColors.applyToActivitiesIfAvailable(application)
         if (Build.VERSION.SDK_INT >= 31) DynamicColors.applyIfAvailable(this)
-        val mR = com.google.android.material.R.attr
-        mint = MaterialColors.getColor(this, mR.colorPrimary)
-        muted = MaterialColors.getColor(this, mR.colorOnSurfaceVariant)
-        onSurf = MaterialColors.getColor(this, mR.colorOnSurface)
-        panel = MaterialColors.getColor(this, mR.colorSurfaceContainerHigh)
-        bg = MaterialColors.getColor(this, android.R.attr.colorBackground)
+        val anchor = View(this)   // MaterialColors resolves theme attributes through a view
+        fun mColor(attr: Int) = MaterialColors.getColor(anchor, attr)
+        mint = mColor(com.google.android.material.R.attr.colorPrimary)
+        muted = mColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
+        onSurf = mColor(com.google.android.material.R.attr.colorOnSurface)
+        panel = mColor(com.google.android.material.R.attr.colorSurfaceContainerHigh)
+        bg = mColor(android.R.attr.colorBackground)
         window.statusBarColor = bg; window.navigationBarColor = bg
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
@@ -392,8 +393,8 @@ class MainActivity : Activity() {
 
     /** M3 button: filled (primary) / tonal, fully-rounded expressive shape, colored by Material You. */
     private fun button(t: String, primary: Boolean = false, onClick: (View) -> Unit) =
-        (if (primary) MaterialButton(this, null, 0, com.google.android.material.R.style.Widget_Material3_Button)
-         else MaterialButton(this, null, 0, com.google.android.material.R.style.Widget_Material3_Button_TonalButton)).apply {
+        (if (primary) MaterialButton(this, null, com.google.android.material.R.attr.materialButtonStyle)
+         else MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTonalStyle)).apply {
             text = t; isAllCaps = false; textSize = 15f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
             gravity = Gravity.CENTER
             stateListAnimator = null; elevation = dp(0).toFloat()
