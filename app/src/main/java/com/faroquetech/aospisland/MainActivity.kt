@@ -2,6 +2,7 @@ package com.faroquetech.aospisland
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.*
 import android.content.res.ColorStateList
@@ -112,6 +113,7 @@ class MainActivity : Activity() {
         root.addView(switchRow("Bluetooth connected (bubble)", "showBluetooth", true)); root.addView(switchRow("Hide status-bar Bluetooth icon (system mode)", "hideNativeBluetoothIcon", true)); root.addView(switchRow("Silent / ringer mode", "showRinger", true))
 
         root.addView(sliderRow("Activities shown at once", "maxActivities", 2, 5, 3, "") { preview.config = preview.config.copy(maxActivities = it) })
+        root.addView(appPickerRow("Auto-expand for apps", "autoExpandApps"))
         root.addView(switchRow("Stack activity bubbles instead of side-by-side circles", "stackIcons", false))
         root.addView(sliderRow("Bubble size", "bubbleSizeDp", -20, 40, 0, "dp") { preview.config = preview.config.copy(bubbleSizeDp = it) })
         root.addView(sliderRow("Bubble horizontal offset", "bubbleXOffsetDp", -150, 150, 0, "dp") { preview.config = preview.config.copy(bubbleXOffsetDp = it) })
@@ -383,6 +385,44 @@ class MainActivity : Activity() {
         setPadding(dp(18), dp(12), dp(18), dp(12))
         setOnClickListener(onClick)
         layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) }
+    }
+
+    /** Settings row that opens a multi-select list of installed apps; the chosen packages are stored as a StringSet. */
+    private fun appPickerRow(t: String, key: String): View {
+        val sub = label("", 12f, mint, bold = true)
+        fun refresh() { val n = prefs.getStringSet(key, emptySet())?.size ?: 0; sub.text = if (n == 0) "none selected" else "$n selected" }
+        refresh()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(13), dp(14), dp(13)); tag = "row"
+            addView(TextView(this@MainActivity).apply { text = t; setTextColor(Color.WHITE); textSize = 14f; includeFontPadding = false }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(sub)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) }
+        }
+        row.setOnClickListener { showAppPicker(key) { refresh() } }
+        return row
+    }
+
+    private fun showAppPicker(key: String, done: () -> Unit) {
+        val pm = packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(intent, 0)
+            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+            .distinctBy { it.second }.sortedBy { it.first.lowercase() }
+        if (apps.isEmpty()) { Toast.makeText(this, "No apps found", Toast.LENGTH_SHORT).show(); return }
+        val names = apps.map { it.first }.toTypedArray()
+        val sel = (prefs.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
+        val checked = apps.map { it.second in sel }.toBooleanArray()
+        AlertDialog.Builder(this)
+            .setTitle("Auto-expand for apps")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked -> if (isChecked) sel.add(apps[which].second) else sel.remove(apps[which].second) }
+            .setPositiveButton("Save") { _, _ ->
+                prefs.edit().putStringSet(key, sel).apply()
+                contentResolver.notifyChange(Uri.parse("content://${IslandConfig.AUTHORITY}/config"), null)
+                done()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun switchRow(t: String, key: String, def: Boolean, after: ((Boolean) -> Unit)? = null) = LinearLayout(this).apply {

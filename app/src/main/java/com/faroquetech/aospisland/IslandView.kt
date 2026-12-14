@@ -62,6 +62,7 @@ class IslandView(context: Context) : ViewGroup(context) {
             } else applyTargets()
             if (old.bubbleSizeDp != v.bubbleSizeDp || old.bubbleExtraWDp != v.bubbleExtraWDp || old.bubbleExtraHDp != v.bubbleExtraHDp) requestLayout()   // the bubbles' measured glyph size follows the geometry
             if (old.topClearanceDp != v.topClearanceDp) { requestLayout(); sTop.snap(sTop.target) }   // the window moves instantly; the pill must not lag behind or it shows cut
+            if (old.hideInFullscreen && !v.hideInFullscreen && fullscreenHidden) { fullscreenHidden = false }   // feature switched off: never stay hidden
             retintSurface(false)
             invalidate()
         }
@@ -323,17 +324,20 @@ class IslandView(context: Context) : ViewGroup(context) {
         primary = p; extras = rawExtras.map { styled(it) }
         if (p != null) {
             val isNew = old == null || old.id != p.id
+            // ringing calls always auto-expand; apps the user picked in "Auto-expand for apps" do too
+            val autoExp = p.autoExpand || config.autoExpandApps.contains(p.packageName)
+            val oldAutoExp = old != null && (old.autoExpand || config.autoExpandApps.contains(old.packageName))
             if (isNew) endInput()
             // a new activity (or a call that starts ringing) always brings a manually hidden pill back
-            if (isNew || (old != null && p.autoExpand && !old.autoExpand)) userHidden = false
+            if (isNew || (old != null && autoExp && !oldAutoExp)) userHidden = false
             if (isNew) {
-                mode = if (p.autoExpand && p.expandable) Mode.EXPANDED else Mode.COMPACT
+                mode = if (autoExp && p.expandable) Mode.EXPANDED else Mode.COMPACT
                 if (old != null) { sW.velocity += dpf(220f); sH.velocity += dpf(60f) }  // little "pulse" when switching
                 if (p.kind == Kind.LIVE) flashAt = SystemClock.uptimeMillis()   // attention flash for a new notification / flashlight
                 if (mode == Mode.EXPANDED) haptic(HapticFeedbackConstants.CONTEXT_CLICK)
             } else {
                 if (mode == Mode.EXPANDED && (!p.expandable || (old!!.ringing && !p.ringing))) mode = Mode.COMPACT
-                else if (mode == Mode.COMPACT && p.autoExpand && !old!!.autoExpand) mode = Mode.EXPANDED
+                else if (mode == Mode.COMPACT && autoExp && !oldAutoExp) mode = Mode.EXPANDED
             }
             ensureCard(p)
             bindContents(p)
@@ -567,6 +571,11 @@ class IslandView(context: Context) : ViewGroup(context) {
             val now = SystemClock.elapsedRealtime()
             if (p.hasChrono && p.kind != Kind.CALL) trail.setText(chronoText(p, now), legible(p.accent))
             if (sP.value > 0.02f) card?.tick(p, now)
+            // safety net for the fullscreen hide: recover as soon as the status bar is reported visible again
+            if (config.hideInFullscreen && fullscreenHidden) {
+                val vis = rootWindowInsets?.isVisible(WindowInsets.Type.statusBars()) ?: true
+                if (vis) { fullscreenHidden = false; applyTargets() }
+            }
             postDelayed(this, 500)
         }
     }
@@ -647,7 +656,9 @@ class IslandView(context: Context) : ViewGroup(context) {
             if (sW.settled && sH.settled && sR.settled && sTop.settled && sP.settled && sA.settled && sOv.settled && sDk.settled && sBs.all { it.settled }) {
                 running = false
                 syncWindow(true)
-                if (sA.target == 0f) visibility = INVISIBLE
+                // Only the keyguard fully removes the view from drawing: an INVISIBLE view can stop receiving window
+                // insets on some ROMs, which used to leave the island stuck hidden after a fullscreen app closed.
+                if (sA.target == 0f && lockHidden) visibility = INVISIBLE
             } else postOnAnimation(this)
         }
     }
@@ -945,8 +956,8 @@ class IslandView(context: Context) : ViewGroup(context) {
                     p.id.startsWith("live:") && isExpanded && !vertical && abs(dx) > dp(70) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); collapse(); onClear?.invoke(p) }
                     isExpanded && dy < -dp(26) && vertical -> collapse()
                     // deck: swipe down on a bubble piles every activity on top of one another (ColorOS style); swipe up spreads them back
-                    deck && vertical && dy < -dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = false }
-                    downOnBubble && extras.isNotEmpty() && vertical && dy > dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = !deck }
+                    deck && vertical && dy < -dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = false; applyTargets() }
+                    downOnBubble && extras.isNotEmpty() && vertical && dy > dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = !deck; applyTargets() }
                     !isExpanded && !downOnBubble && dy > dp(22) && vertical -> expand()
                     // swipe sideways, either direction: hide the pill into the cutout (the same swipe on the cutout shows it again)
                     !isExpanded && abs(dx) > dp(40) && !vertical -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); userHidden = true; applyTargets() }

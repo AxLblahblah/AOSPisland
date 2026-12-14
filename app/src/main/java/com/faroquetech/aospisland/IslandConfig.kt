@@ -71,6 +71,8 @@ data class IslandConfig(
     val windowType: Int = 2014,
     /** Packages allowed to show progress-only live activities (chronometers/navigation are always allowed). */
     val liveApps: Set<String> = emptySet(),
+    /** Packages whose notifications make the island auto-expand into the card. */
+    val autoExpandApps: Set<String> = emptySet(),
     /** Activities visible at once: the main pill plus (n - 1) small bubbles to its left. */
     val maxActivities: Int = 3,
     /** Tuck the activity bubbles into a stacked row instead of showing them side by side. */
@@ -135,6 +137,7 @@ data class IslandConfig(
                 bubbleExtraWDp = i("bubbleExtraWDp", d.bubbleExtraWDp).coerceIn(-60, 120), bubbleExtraHDp = i("bubbleExtraHDp", d.bubbleExtraHDp).coerceIn(-60, 120),
                 topClearanceDp = i("topClearanceDp", d.topClearanceDp).coerceIn(0, 100),
                 liveApps = (m["liveApps"] as? Collection<*>)?.filterIsInstance<String>()?.toSet() ?: d.liveApps,
+                autoExpandApps = (m["autoExpandApps"] as? Collection<*>)?.filterIsInstance<String>()?.toSet() ?: d.autoExpandApps,
             )
         }
 
