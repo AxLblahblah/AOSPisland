@@ -556,10 +556,11 @@ class IslandView(context: Context) : ViewGroup(context) {
     // ---- clock dodge: slide the compact pill right while it would touch the status-bar clock ----
     private val clockPaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val clockFormat by lazy { android.text.format.DateFormat.getTimeFormat(context) }
-    /** Right edge of the status-bar clock, estimated from the current time string at status-bar font size. */
+    /** Right edge of the status-bar clock, estimated from the current time string at status-bar font size.
+     *  Kept tight (bare text width + 4dp): the dodge must only engage when the clock genuinely touches the pill. */
     private fun clockRightPx(): Float {
-        clockPaint.textSize = dpf(14.5f)
-        return clockPaint.measureText(clockFormat.format(java.util.Date())) + dpf(16f)
+        clockPaint.textSize = dpf(13.5f)
+        return clockPaint.measureText(clockFormat.format(java.util.Date())) + dpf(4f)
     }
     /** Dodge offset the compact pill needs so its left edge clears the clock; 0 when clear / not applicable. */
     private fun updateDodgeTarget() {
@@ -568,7 +569,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         val want = if (!active) 0f else {
             val baseOff = cappedPillOffsetPx()
             val pillLeft = (anchorX + baseOff).toFloat() - compactW / 2f
-            val shift = clockRightPx() + dp(10) - pillLeft
+            val shift = clockRightPx() + dp(1) - pillLeft   // move only when the clock actually touches the island
             // never push the pill's right edge off screen
             val room = (screenW - anchorX - baseOff - compactW / 2f - dp(8)).coerceAtLeast(0f)
             shift.coerceIn(0f, room)
