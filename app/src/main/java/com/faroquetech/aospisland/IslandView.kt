@@ -1158,7 +1158,7 @@ class IslandView(context: Context) : ViewGroup(context) {
                     !isExpanded && abs(dx) > dp(40) && !vertical -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); userHidden = true; applyTargets() }
                     abs(dx) < slop * 2 && abs(dy) < slop * 2 -> {
                         if (config.tapExpands && !isExpanded && p.expandable) expand()
-                        else if (isExpanded && config.stickyExpand) { /* sticky: taps never close the card */ }
+                        else if (isExpanded && config.stickyExpand) onOpen?.invoke(p)   // sticky: the card stays open, but the tap still opens the app
                         else { onOpen?.invoke(p); if (isExpanded) collapse() }
                     }
                 }
