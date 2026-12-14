@@ -1,0 +1,84 @@
+name: Build APK
+
+on:
+  push:
+    branches:
+      - main
+      - 'ci/**'
+      - 'vibe/**'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Accept SDK licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+
+      - name: Build debug APK
+        run: |
+          git config core.fileMode false
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Build signed release APK
+        env:
+          SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: |
+          set -e
+          if [ -n "$SIGNING_KEYSTORE" ]; then
+            echo "$SIGNING_KEYSTORE" | base64 -d > /tmp/aospisland.jks
+            export SIGNING_KEYSTORE_PATH=/tmp/aospisland.jks
+          else
+            echo "no SIGNING_KEYSTORE secret; signing with the committed public keystore (signing/release.p12)"
+          fi
+          ./gradlew assembleRelease --no-daemon --stacktrace
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          "$BT/apksigner" verify --print-certs app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload signed release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AOSPIsland-release-apk-signed
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Build Zygisk module
+        run: |
+          set -e
+          NDK_BIN="$(ls -d "$ANDROID_HOME"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin | sort -V | tail -1)"
+          mkdir -p zygisk/module/zygisk
+          "$NDK_BIN/aarch64-linux-android26-clang++" -std=c++17 -O2 -shared -fPIC \
+            -o zygisk/module/zygisk/arm64-v8a.so zygisk/jni/main.cpp -llog
+          "$NDK_BIN/armv7a-linux-androideabi26-clang++" -std=c++17 -O2 -shared -fPIC \
+            -o zygisk/module/zygisk/armeabi-v7a.so zygisk/jni/main.cpp -llog
+          (cd zygisk/module && zip -qr "$(pwd)/../../AOSPIsland-zygisk.zip" .)
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AOSPIsland-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload Zygisk module artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AOSPIsland-zygisk-module
+          path: AOSPIsland-zygisk.zip
+          if-no-files-found: error

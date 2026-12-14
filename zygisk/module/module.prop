@@ -1,0 +1,6 @@
+id=aospisland_zygisk
+name=AOSPIsland (Zygisk)
+version=v1.0
+versionCode=1
+author=AxLblahblah
+description=Injects AOSPIsland into SystemUI via Zygisk, no LSPosed needed. Shows the system screen recording as a live activity in the island (timer + Stop). Requires the AOSPIsland app installed with "Zygisk mode" enabled in its settings.

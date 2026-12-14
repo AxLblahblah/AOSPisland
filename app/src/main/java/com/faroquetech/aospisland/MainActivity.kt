@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Activity
 import android.content.Intent
 import android.graphics.*
-import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.view.WindowManager
 import android.net.Uri
@@ -16,20 +15,39 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.*
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.DynamicColors
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.slider.Slider
 import java.text.DateFormat
 import java.util.Date
 
 class MainActivity : Activity() {
-    private val bg = Color.rgb(10, 13, 18)
-    private val panel = Color.rgb(17, 22, 30)
-    private val mint = Color.rgb(114, 229, 213)
-    private val muted = Color.rgb(158, 169, 185)
+    // Material You palette, resolved from the (dynamic-colored) M3 theme in onCreate
+    private var bg = Color.rgb(10, 13, 18)
+    private var panel = Color.rgb(17, 22, 30)
+    private var mint = Color.rgb(114, 229, 213)
+    private var muted = Color.rgb(158, 169, 185)
+    private var onSurf = Color.WHITE
     private val prefs by lazy { IslandConfig.prefs(this) }
     private lateinit var preview: IslandView
     private lateinit var previewController: IslandController
+    private lateinit var moduleStatus: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Material You: take the whole M3 theme's palette from the user's wallpaper when supported
+        DynamicColors.applyToActivitiesIfAvailable(application)
+        if (Build.VERSION.SDK_INT >= 31) DynamicColors.applyIfAvailable(this)
+        val anchor = View(this)   // MaterialColors resolves theme attributes through a view
+        fun mColor(attr: Int) = MaterialColors.getColor(anchor, attr)
+        mint = mColor(androidx.appcompat.R.attr.colorPrimary)   // colorPrimary is declared by appcompat, not material
+        muted = mColor(com.google.android.material.R.attr.colorOnSurfaceVariant)
+        onSurf = mColor(com.google.android.material.R.attr.colorOnSurface)
+        panel = mColor(com.google.android.material.R.attr.colorSurfaceContainerHigh)
+        bg = mColor(android.R.attr.colorBackground)
         window.statusBarColor = bg; window.navigationBarColor = bg
         if (Build.VERSION.SDK_INT >= 29) {
             window.isNavigationBarContrastEnforced = false
@@ -54,25 +72,7 @@ class MainActivity : Activity() {
     override fun onBackPressed() { if (inAbout) closeAbout() else super.onBackPressed() }
 
     override fun onResume() {
-        super.onResume(); IslandHub.runtime?.restartMedia()
-        if (prefs.getBoolean("systemMode", false) && prefs.getBoolean("nowBarHideNativeMedia", true)) applyNativeMediaSetting(true, false)
-    }
-
-    /**
-     * The lock-screen media player obeys Android's own "show media on lock screen" setting (Settings.Secure
-     * media_controls_lock_screen), which SystemUI watches live. Turning it off removes the native player whatever
-     * UI toolkit draws it. Written directly if we hold WRITE_SECURE_SETTINGS, otherwise through root.
-     */
-    private fun applyNativeMediaSetting(hide: Boolean, toast: Boolean) {
-        val v = if (hide) 0 else 1
-        Thread {
-            val cur = try { Settings.Secure.getInt(contentResolver, "media_controls_lock_screen", 1) } catch (_: Throwable) { 1 }
-            if (cur != v) {
-                val direct = try { Settings.Secure.putInt(contentResolver, "media_controls_lock_screen", v) } catch (_: Throwable) { false }
-                val ok = direct || runSu("settings put secure media_controls_lock_screen $v")
-                if (toast && !ok) runOnUiThread { Toast.makeText(this, "Could not change the setting. Run: su -c settings put secure media_controls_lock_screen $v", Toast.LENGTH_LONG).show() }
-            }
-        }.start()
+        super.onResume(); IslandHub.runtime?.restartMedia(); refreshModuleStatus()
     }
 
     // ------------------------------------------------------------------------------------------ UI
@@ -81,12 +81,12 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(24), dp(18), dp(36)); clipToPadding = false }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleCol.addView(label("AOSP Island", 34f, Color.WHITE, bold = true).apply { letterSpacing = -.02f })
+        titleCol.addView(label("AOSP Island", 34f, onSurf, bold = true).apply { letterSpacing = -.02f })
         titleCol.addView(label("Live activities for your status bar", 15f, muted).apply { setPadding(0, dp(6), 0, 0) })
         header.addView(titleCol, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(label("About", 14f, mint, bold = true).apply {
             gravity = Gravity.CENTER; setPadding(dp(16), dp(10), dp(16), dp(10)); isClickable = true
-            background = GradientDrawable().apply { cornerRadius = dp(20).toFloat(); setColor(0xFF161D27.toInt()); setStroke(dp(1), 0xFF263140.toInt()) }
+            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(panel); setStroke(dp(1), tinted(onSurf, 0.14f)) }
             setOnClickListener { showAbout() }
         })
         root.addView(header, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(20) })
@@ -97,7 +97,12 @@ class MainActivity : Activity() {
         previewController = IslandController(this, preview)
         val sw = resources.displayMetrics.widthPixels
         preview.config = IslandConfig(enabled = true, islandStyle = prefs.getInt("islandStyle", 0), glassTintPct = prefs.getInt("glassTintPct", 55), blur = prefs.getBoolean("blur", true), haptics = prefs.getBoolean("haptics", true), animSpeed = prefs.getFloat("animSpeed", 1f),
-            widthTrimDp = prefs.getInt("widthTrimDp", 0), cardWidthDp = prefs.getInt("cardWidthDp", 330), tapExpands = prefs.getBoolean("tapExpands", true), maxActivities = prefs.getInt("maxActivities", 3))
+            widthTrimDp = prefs.getInt("widthTrimDp", 0), cardWidthDp = prefs.getInt("cardWidthDp", 330), tapExpands = prefs.getBoolean("tapExpands", true), maxActivities = prefs.getInt("maxActivities", 3),
+            xOffsetDp = prefs.getInt("xOffsetDp", 0), amoledBorder = prefs.getBoolean("amoledBorder", false), showVisualizer = prefs.getBoolean("showVisualizer", true), realtimeVisualizer = prefs.getBoolean("realtimeVisualizer", false), visualizerDp = prefs.getInt("visualizerDp", 22), visualizerTopPadDp = prefs.getInt("visualizerTopPadDp", 0), stackIcons = prefs.getBoolean("stackIcons", false), bubbleOverlap = prefs.getBoolean("bubbleOverlap", false), stackedIsland = prefs.getBoolean("stackedIsland", false),
+            bubbleSizeDp = prefs.getInt("bubbleSizeDp", 0), bubbleXOffsetDp = prefs.getInt("bubbleXOffsetDp", 0), bubbleYOffsetDp = prefs.getInt("bubbleYOffsetDp", 0),
+            bubbleExtraWDp = prefs.getInt("bubbleExtraWDp", 0), bubbleExtraHDp = prefs.getInt("bubbleExtraHDp", 0),
+            stackedSizeDp = prefs.getInt("stackedSizeDp", 0), stackedXOffsetDp = prefs.getInt("stackedXOffsetDp", 0), stackedYOffsetDp = prefs.getInt("stackedYOffsetDp", 0), stickyExpand = prefs.getBoolean("stickyExpand", false), stackedSwipeCycle = prefs.getBoolean("stackedSwipeCycle", true),
+            glassBlurDp = prefs.getInt("glassBlurDp", 12), glassRefrHeightPct = prefs.getInt("glassRefrHeightPct", 20), glassRefrAmountPct = prefs.getInt("glassRefrAmountPct", 20), glassAberrationPct = prefs.getInt("glassAberrationPct", 0))
         preview.setGeometry(dp(30), dp(36), sw)
         box.addView(preview, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(210)).apply { topMargin = dp(12) })
         root.addView(box, LinearLayout.LayoutParams(-1, dp(240)))
@@ -109,54 +114,81 @@ class MainActivity : Activity() {
         // mode + status
         root.addView(section("MODE"))
         root.addView(switchRow("System mode (LSPosed, runs inside SystemUI)", "systemMode", false) { if (it) stopService(Intent(this, IslandOverlayService::class.java)); applyService() })
+        root.addView(switchRow("Zygisk mode (Magisk, runs inside SystemUI without LSPosed)", "zygiskMode", false) { if (it) stopService(Intent(this, IslandOverlayService::class.java)); applyService() })
         root.addView(switchRow("Island enabled", "enabled", false) { applyService() })
         root.addView(button("Apply & restart SystemUI (root)", primary = true) { applyAndRestart() })
         root.addView(button("Allow display over other apps (overlay mode)") { startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) })
         root.addView(button("Allow notification access (media, calls, timers)") { IslandNotificationListener.requestAccess(this) })
         root.addView(button("Grant optional permissions (Bluetooth name, answer & call back)") { requestOptional() })
+        moduleStatus = label("", 12f, muted).apply { setPadding(dp(4), dp(10), 0, 0) }
+        root.addView(moduleStatus)
+        refreshModuleStatus()
 
         root.addView(section("ACTIVITIES"))
         root.addView(switchRow("Media", "showMedia", true)); root.addView(switchRow("Calls", "showCalls", true)); root.addView(switchRow("Hide system call chip (system mode)", "hideNativeCallChip", true))
         root.addView(switchRow("Screen recording", "showRecord", true)); root.addView(switchRow("Hide system red screen-record chip (system mode)", "hideNativeRecordChip", true))
         root.addView(switchRow("Timers, navigation, live updates", "showLive", true)); root.addView(switchRow("Downloads & other progress", "showProgress", true)); root.addView(switchRow("All ongoing notifications (noisy)", "showAllOngoing", false)); root.addView(switchRow("All app notifications (Phone Link, Gemini, ChatGPT, YouTube...)", "showAllNotifications", true)); root.addView(switchRow("Hide status-bar icons for all apps, incl. new ones (system mode)", "hideAllStatusIcons", true)); root.addView(switchRow("Charging", "showCharging", true)); root.addView(switchRow("Flashlight", "showFlashlight", true))
+        root.addView(switchRow("Verification-code cards (Copy button)", "codeCards", true))
+        root.addView(switchRow("Auto-copy verification codes", "autoCopyCode", false))
+        root.addView(switchRow("Stage cards: deliveries, parcels, rides, navigation", "stageCards", true))
+        root.addView(switchRow("Progress from notification text (\"73%\", \"12 MB / 40 MB\")", "textProgress", true))
         root.addView(switchRow("Bluetooth connected (bubble)", "showBluetooth", true)); root.addView(switchRow("Hide status-bar Bluetooth icon (system mode)", "hideNativeBluetoothIcon", true)); root.addView(switchRow("Silent / ringer mode", "showRinger", true))
+        root.addView(switchRow("Mic / camera in use indicator", "showPrivacy", true))
+        root.addView(switchRow("Extra alerts (battery full, saver, DND, rotation lock, no signal)", "extraAlerts", true))
 
         root.addView(sliderRow("Activities shown at once", "maxActivities", 2, 5, 3, "") { preview.config = preview.config.copy(maxActivities = it) })
+        root.addView(appPickerRow("Auto-expand for apps", "autoExpandApps"))
+        root.addView(switchRow("Stack activity bubbles instead of side-by-side circles", "stackIcons", false))
+        root.addView(sliderRow("Bubble size", "bubbleSizeDp", -20, 40, 0, "dp") { preview.config = preview.config.copy(bubbleSizeDp = it) })
+        root.addView(sliderRow("Bubble horizontal offset", "bubbleXOffsetDp", -150, 150, 0, "dp") { preview.config = preview.config.copy(bubbleXOffsetDp = it) })
+        root.addView(sliderRow("Bubble vertical offset", "bubbleYOffsetDp", -60, 60, 0, "dp") { preview.config = preview.config.copy(bubbleYOffsetDp = it) })
+        root.addView(sliderRow("Bubble extra width", "bubbleExtraWDp", -60, 120, 0, "dp") { preview.config = preview.config.copy(bubbleExtraWDp = it) })
+        root.addView(sliderRow("Bubble extra height", "bubbleExtraHDp", -60, 120, 0, "dp") { preview.config = preview.config.copy(bubbleExtraHDp = it) })
+        root.addView(switchRow("Tuck bubbles under the island", "bubbleOverlap", false) { preview.config = preview.config.copy(bubbleOverlap = it) })
+        root.addView(switchRow("Stacked island: full-size island behind the pill", "stackedIsland", false) { preview.config = preview.config.copy(stackedIsland = it) })
+        root.addView(switchRow("Swipe down / up on the island switches notifications (instead of expanding)", "stackedSwipeCycle", true) { preview.config = preview.config.copy(stackedSwipeCycle = it) })
+        root.addView(sliderRow("Stacked island size", "stackedSizeDp", -20, 40, 0, "dp") { preview.config = preview.config.copy(stackedSizeDp = it) })
+        root.addView(sliderRow("Stacked island horizontal offset", "stackedXOffsetDp", -150, 150, 0, "dp") { preview.config = preview.config.copy(stackedXOffsetDp = it) })
+        root.addView(sliderRow("Stacked island vertical offset (peek)", "stackedYOffsetDp", -60, 60, 0, "dp") { preview.config = preview.config.copy(stackedYOffsetDp = it) })
         root.addView(section("STYLE"))
         root.addView(styleRow())
         root.addView(sliderRow("Glass opacity (Liquid / Frost only)", "glassTintPct", 10, 100, 55, "%"))
+        root.addView(sliderRow("Liquid glass: blur radius (Android 13+)", "glassBlurDp", 0, 32, 12, "dp") { preview.config = preview.config.copy(glassBlurDp = it) })
+        root.addView(sliderRow("Liquid glass: refraction depth", "glassRefrHeightPct", 0, 100, 20, "%") { preview.config = preview.config.copy(glassRefrHeightPct = it) })
+        root.addView(sliderRow("Liquid glass: refraction amount", "glassRefrAmountPct", 0, 100, 20, "%") { preview.config = preview.config.copy(glassRefrAmountPct = it) })
+        root.addView(sliderRow("Liquid glass: chromatic aberration", "glassAberrationPct", 0, 100, 0, "%") { preview.config = preview.config.copy(glassAberrationPct = it) })
+        root.addView(switchRow("AMOLED border", "amoledBorder", false))
+
+        root.addView(section("VISUALIZER"))
+        root.addView(switchRow("Music visualizer (animated bars next to media)", "showVisualizer", true))
+        root.addView(switchRow("Real-time visualizer (moves with the actual audio)", "realtimeVisualizer", false) { if (it) { requestMic(); grantSystemUiMic() } })
+        root.addView(sliderRow("Visualizer size", "visualizerDp", 10, 48, 22, "dp"))
+        root.addView(sliderRow("Visualizer top padding", "visualizerTopPadDp", 0, 24, 0, "dp"))
 
         root.addView(section("FEEL"))
         root.addView(sliderRow("Animation speed", "animSpeed", 50, 200, 100, "%", float = true))
         root.addView(switchRow("Blur transitions (Android 12+)", "blur", true)); root.addView(switchRow("Haptic feedback", "haptics", true)); root.addView(switchRow("Tap expands the island (instead of opening the app)", "tapExpands", true))
+        root.addView(switchRow("iOS squash & stretch motion", "iosMotion", true))
+        root.addView(switchRow("Sticky expanded island: taps never close it, swipe up to close", "stickyExpand", false))
+        root.addView(sliderRow("Animation origin (0 = left, 50 = centre, 100 = right)", "animPivotPct", 0, 100, 50, "%") { preview.config = preview.config.copy(animPivotPct = it) })
         root.addView(switchRow("Hide in landscape", "hideInLandscape", true)); root.addView(switchRow("Hide in fullscreen apps (experimental)", "hideInFullscreen", false))
         root.addView(switchRow("Start on boot (overlay mode)", "startOnBoot", true))
 
-        root.addView(section("LOCK SCREEN NOW BAR"))
-        root.addView(label("The Now Bar is a pill in the lock-screen shortcut row: media controls while music plays, and every notification is shown in it. Preview it on a full-screen lock screen and adjust its vertical position.", 13f, muted).apply { setPadding(0, dp(4), 0, dp(8)) })
-        root.addView(button("Open full-screen Now Bar preview") { openNowBarPreview() })
-        root.addView(sliderRow("Now Bar vertical position", "nowBarPositionPct", 0, 100, 94, "%"))
-        root.addView(switchRow("Hide Android's own lock-screen notifications (they only show in the Now Bar; system mode, restart SystemUI after changing)", "nowBarHideNative", true) { hideNativeLockNotifications(it) })
-        root.addView(label("Needs a one-time grant: adb shell pm grant com.faroquetech.aospisland android.permission.WRITE_SECURE_SETTINGS", 12f, muted).apply { setPadding(dp(4), dp(2), dp(4), dp(8)) })
-
         root.addView(section("POSITION"))
         root.addView(sliderRow("Vertical offset", "yOffsetDp", -20, 40, 0, "dp"))
+        root.addView(sliderRow("Top clearance (room above the island)", "topClearanceDp", 0, 100, 0, "dp"))
+        root.addView(sliderRow("Horizontal offset", "xOffsetDp", -150, 150, 0, "dp"))
+        root.addView(switchRow("Slide the island away when it touches the clock", "dodgeClock", false))
         root.addView(sliderRow("Extra width", "widthTrimDp", -150, 60, 0, "dp"))
         root.addView(sliderRow("Extra height", "heightTrimDp", -60, 30, 0, "dp"))
         root.addView(sliderRow("Expanded card width", "cardWidthDp", 160, 500, 330, "dp"))
         root.addView(switchRow("Manual camera cutout (if auto-detect is wrong)", "manualCutout", false))
         root.addView(sliderRow("Cutout width", "cutoutWdp", 10, 90, 30, "dp")); root.addView(sliderRow("Cutout height", "cutoutHdp", 10, 90, 30, "dp"))
         root.addView(sliderRow("Cutout top distance", "cutoutTopDp", 0, 70, 12, "dp"))
-        root.addView(switchRow("Hide the lock screen's own media player (media only shows in the Now Bar; system mode, restart SystemUI after changing)", "nowBarHideNativeMedia", true) { applyNativeMediaSetting(it, true) })
-        root.addView(button("Now Bar touch layer: ${windowTypeName(prefs.getInt("nowBarWindowType", 2024))} (tap to change; restart SystemUI)") { b ->
-            val order = intArrayOf(2024, 2041, 2040, 2017, 2014); val cur = prefs.getInt("nowBarWindowType", 2024)
-            val next = order[(order.indexOf(cur).coerceAtLeast(0) + 1) % order.size]
-            put("nowBarWindowType", next); (b as Button).text = "Now Bar touch layer: ${windowTypeName(next)} (tap to change; restart SystemUI)"
-        })
         root.addView(button("System-mode window layer: ${windowTypeName(prefs.getInt("windowType", 2014))} (tap to change)") { b ->
             val order = intArrayOf(2014, 2017, 2040, 2041, 2024); val cur = prefs.getInt("windowType", 2014)
             val next = order[(order.indexOf(cur).coerceAtLeast(0) + 1) % order.size]
-            put("windowType", next); (b as Button).text = "System-mode window layer: ${windowTypeName(next)} (tap to change)"
+            put("windowType", next); (b as TextView).text = "System-mode window layer: ${windowTypeName(next)} (tap to change)"
         })
 
         groupRows(root)
@@ -170,8 +202,8 @@ class MainActivity : Activity() {
         root.addView(label("‹  Back", 15f, mint, bold = true).apply {
             setPadding(dp(4), dp(8), dp(16), dp(8)); isClickable = true; setOnClickListener { closeAbout() }
         })
-        root.addView(label("About", 34f, Color.WHITE, bold = true).apply { letterSpacing = -.02f; setPadding(0, dp(14), 0, 0) })
-        root.addView(label("AOSP Island · version ${IslandConfig.VERSION}", 15f, muted).apply { setPadding(0, dp(6), 0, dp(10)) })
+        root.addView(label("About", 34f, onSurf, bold = true).apply { letterSpacing = -.02f; setPadding(0, dp(14), 0, 0) })
+        root.addView(label("AOSP Island · v${IslandConfig.VERSION} · build ${IslandConfig.BUILD}", 15f, muted).apply { setPadding(0, dp(6), 0, dp(10)) })
 
         root.addView(aboutRow("AOSP Island", "Dynamic-island style live activities for your AOSP ROM: media, calls, timers, downloads, notifications with inline reply, charging, Bluetooth, hotspot and a lock-screen Now Bar."))
         root.addView(aboutRow("Version", IslandConfig.VERSION))
@@ -197,7 +229,7 @@ class MainActivity : Activity() {
         root.addView(section("SUPPORT THE PROJECT"))
         root.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(16)); tag = "row"
-            addView(label("Made with love ❤", 17f, Color.WHITE, bold = true))
+            addView(label("Made with love ❤", 17f, onSurf, bold = true))
             addView(label("AOSP Island is free, and it is built and polished in my spare time. If it makes your phone feel a little more alive and you would like to say thanks, a small donation helps me keep improving it and shipping new updates. It is completely optional, the app stays free for everyone. Thank you for being here!", 14f, muted).apply { setPadding(0, dp(8), 0, 0); setLineSpacing(0f, 1.15f) })
         })
         root.addView(button("Donate with PayPal", primary = true) {
@@ -219,7 +251,7 @@ class MainActivity : Activity() {
     private fun aboutRow(title: String, value: String): View = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(14), dp(18), dp(14)); tag = "row"
         addView(label(title, 12f, muted))
-        addView(label(value, 15f, Color.WHITE).apply { setPadding(0, dp(4), 0, 0); setLineSpacing(0f, 1.1f) })
+        addView(label(value, 15f, onSurf).apply { setPadding(0, dp(4), 0, 0); setLineSpacing(0f, 1.1f) })
     }
 
     /** Collapses consecutive setting rows into one rounded card with hairline dividers. */
@@ -231,81 +263,69 @@ class MainActivity : Activity() {
             if (v.tag == "row") {
                 val c = card ?: LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
-                    background = GradientDrawable().apply { setColor(panel); cornerRadius = dp(24).toFloat(); setStroke(dp(1), 0xFF1E2733.toInt()) }
+                    background = GradientDrawable().apply { setColor(panel); cornerRadius = dp(28).toFloat(); setStroke(dp(1), tinted(onSurf, 0.08f)) }   // expressive large radius
                     clipToOutline = true
                     root.addView(this, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(2); bottomMargin = dp(2) })
                 }.also { card = it }
-                if (c.childCount > 0) c.addView(View(this).apply { setBackgroundColor(0xFF1F2833.toInt()) }, LinearLayout.LayoutParams(-1, dp(1)).apply { marginStart = dp(16) })
+                if (c.childCount > 0) c.addView(View(this).apply { setBackgroundColor(tinted(onSurf, 0.10f)) }, LinearLayout.LayoutParams(-1, dp(1)).apply { marginStart = dp(16) })
                 c.addView(v, LinearLayout.LayoutParams(-1, -2))
             } else { card = null; root.addView(v) }
         }
     }
 
-    /** Turns Android's own lock-screen notification list off/on, so the Now Bar is the only place they appear. */
-    private fun hideNativeLockNotifications(hide: Boolean) {
-        // Best effort only (needs WRITE_SECURE_SETTINGS). The real work is done by the SystemUI hook, which needs no permission.
-        try { Settings.Secure.putInt(contentResolver, "lock_screen_show_notifications", if (hide) 0 else 1) } catch (_: Throwable) { }
-    }
-
-    private fun openNowBarPreview() {
-        val dialog = android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen)
-        val frame = FrameLayout(this).apply { setBackgroundColor(0xFF42464B.toInt()) }
-        val clock = TextView(this).apply {
-            text = "12:47\nThu, Oct 22"; setTextColor(Color.WHITE); textSize = 42f
-            gravity = Gravity.CENTER; setShadowLayer(dp(3).toFloat(), 0f, dp(2).toFloat(), Color.BLACK)
-        }
-        frame.addView(clock, FrameLayout.LayoutParams(-1, dp(190), Gravity.TOP))
-        val fingerprint = TextView(this).apply {
-            text = "◎\nFingerprint"; setTextColor(0xFFE7ECF4.toInt()); textSize = 20f; gravity = Gravity.CENTER
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x334F91E8); setStroke(dp(2), 0xFFB9D9FF.toInt()) }
-        }
-        val fpSize = dp(92)
-        frame.addView(fingerprint, FrameLayout.LayoutParams(fpSize, fpSize, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(95) })
-        val card = NowBarView(this); card.showDemo()
-        val pct = prefs.getInt("nowBarPositionPct", 94).coerceIn(0,100)
-        // Same height and same screen-height basis as the real lock-screen window (IslandWindow.nowBarY).
-        val cardH = card.contentHeightPx
-        @Suppress("DEPRECATION")
-        val screenH = android.graphics.Point().also { windowManager.defaultDisplay.getRealSize(it) }.y
-        val cardLp = FrameLayout.LayoutParams(NowBarView.widthFor(resources.displayMetrics.density, resources.displayMetrics.widthPixels), cardH, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ((screenH-cardH).coerceAtLeast(0)*pct/100f).toInt() }
-        val bottom = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20),dp(12),dp(20),dp(16)); background = rounded(0xEE11151C.toInt(),20) }
-        bottom.addView(label("NOW BAR POSITION", 12f, mint, true))
-        val value = label("$pct%", 14f, Color.WHITE, true)
-        bottom.addView(value)
-        bottom.addView(SeekBar(this).apply {
-            max = 100; progress = pct; progressTintList = ColorStateList.valueOf(mint); thumbTintList = ColorStateList.valueOf(Color.WHITE)
-            setOnSeekBarChangeListener(object: SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
-                    value.text = "$progress%"
-                    cardLp.topMargin = ((screenH-cardH).coerceAtLeast(0)*progress/100f).toInt()
-                    card.layoutParams = cardLp
-                    if (fromUser) put("nowBarPositionPct", progress)
-                }
-                override fun onStartTrackingTouch(sb: SeekBar?) {}
-                override fun onStopTrackingTouch(sb: SeekBar?) {}
-            })
-        })
-        bottom.addView(button("Done") { dialog.dismiss() })
-        frame.addView(bottom, FrameLayout.LayoutParams(-1,-2,Gravity.CENTER_VERTICAL))
-        frame.addView(card, cardLp)   // drawn last so the pill stays visible above the control panel
-        dialog.setContentView(frame)
-        // Span the real display (incl. nav-bar area) like the lock-screen window does, so percentages line up.
-        dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-        dialog.show()
-    }
-
     private fun windowTypeName(t: Int) = when (t) { 2017 -> "status bar sub-panel"; 2040 -> "notification shade"; 2041 -> "status bar additional"; 2024 -> "navigation bar panel"; else -> "status bar panel" }
+
+    /** RECORD_AUDIO is needed for the real-time visualizer (output-mix capture). */
+    private fun requestMic() {
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 7001)
+    }
+
+    /** Last message reported by the SystemUI / Zygisk module through the settings provider. */
+    private fun refreshModuleStatus() {
+        if (!::moduleStatus.isInitialized) return
+        val sp = getSharedPreferences(IslandSettingsProvider.STATUS, 0)
+        val msg = sp.getString("lastMsg", null)
+        val at = sp.getLong("lastSeen", 0L)
+        moduleStatus.text = when {
+            msg.isNullOrBlank() || at == 0L -> "Module: no report yet (tap Apply & restart SystemUI)"
+            System.currentTimeMillis() - at < 90_000L -> "Module: $msg · just now"
+            else -> "Module: $msg · ${(System.currentTimeMillis() - at) / 60_000L} min ago"
+        }
+        if (IslandHub.runtime != null && prefs.getBoolean("realtimeVisualizer", false) &&
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            VisualizerEngine.kick()
+            moduleStatus.postDelayed({
+                if (::moduleStatus.isInitialized) moduleStatus.text = "${moduleStatus.text} · overlay viz: ${VisualizerEngine.diagnose()}"
+            }, 2000)
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7001 && grantResults.firstOrNull() != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            Toast.makeText(this, "Microphone permission is required for the real-time visualizer", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    /** In system / Zygisk mode the visualizer runs inside SystemUI, which needs RECORD_AUDIO granted through root. */
+    private fun grantSystemUiMic() {
+        if (!prefs.getBoolean("systemMode", false) && !prefs.getBoolean("zygiskMode", false)) return
+        Thread {
+            val ok = runSu("pm grant com.android.systemui android.permission.RECORD_AUDIO")
+            runOnUiThread {
+                Toast.makeText(this, if (ok) "Microphone granted to SystemUI — tap Apply & restart SystemUI" else "Root (su) denied. Run: su -c pm grant com.android.systemui android.permission.RECORD_AUDIO", Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
 
     // ------------------------------------------------------------------------------------------ settings plumbing
 
     private fun put(key: String, v: Any) {
         prefs.edit().apply { when (v) { is Boolean -> putBoolean(key, v); is Int -> putInt(key, v); is Float -> putFloat(key, v) } }.apply()
-        if (key == "nowBarPositionPct" && v is Int) {
-            sendBroadcast(Intent(IslandWindow.ACTION_NOWBAR_POSITION).putExtra(IslandWindow.EXTRA_NOWBAR_POSITION, v.coerceIn(0, 100)))
-        }
         contentResolver.notifyChange(Uri.parse("content://${IslandConfig.AUTHORITY}/config"), null)   // wakes the SystemUI module
         val cfg = IslandConfig.load(this)
-        preview.config = IslandConfig(enabled = true, islandStyle = cfg.islandStyle, glassTintPct = cfg.glassTintPct, blur = cfg.blur, haptics = cfg.haptics, animSpeed = cfg.animSpeed, widthTrimDp = cfg.widthTrimDp, cardWidthDp = cfg.cardWidthDp, tapExpands = cfg.tapExpands)
+        preview.config = IslandConfig(enabled = true, islandStyle = cfg.islandStyle, glassTintPct = cfg.glassTintPct, glassBlurDp = cfg.glassBlurDp, glassRefrHeightPct = cfg.glassRefrHeightPct, glassRefrAmountPct = cfg.glassRefrAmountPct, glassAberrationPct = cfg.glassAberrationPct, blur = cfg.blur, haptics = cfg.haptics, animSpeed = cfg.animSpeed, widthTrimDp = cfg.widthTrimDp, cardWidthDp = cfg.cardWidthDp, tapExpands = cfg.tapExpands, xOffsetDp = cfg.xOffsetDp, amoledBorder = cfg.amoledBorder, showVisualizer = cfg.showVisualizer, realtimeVisualizer = cfg.realtimeVisualizer, visualizerDp = cfg.visualizerDp, visualizerTopPadDp = cfg.visualizerTopPadDp, stackIcons = cfg.stackIcons, bubbleSizeDp = cfg.bubbleSizeDp, bubbleXOffsetDp = cfg.bubbleXOffsetDp, bubbleYOffsetDp = cfg.bubbleYOffsetDp, bubbleExtraWDp = cfg.bubbleExtraWDp, bubbleExtraHDp = cfg.bubbleExtraHDp, bubbleOverlap = cfg.bubbleOverlap, stackedIsland = cfg.stackedIsland, stackedSizeDp = cfg.stackedSizeDp, stackedXOffsetDp = cfg.stackedXOffsetDp, stackedYOffsetDp = cfg.stackedYOffsetDp, stickyExpand = cfg.stickyExpand, stackedSwipeCycle = cfg.stackedSwipeCycle)
         preview.setGeometry(dp(30), dp(36), resources.displayMetrics.widthPixels)
     }
 
@@ -340,7 +360,7 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null)
             .create()
         dialog.setOnShowListener {
-            dialog.window?.setBackgroundDrawable(rounded(0xFF171E27.toInt(), 24))
+            dialog.window?.setBackgroundDrawable(rounded(panel, 24))   // expressive large-radius M3 dialog surface
             dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)?.apply { setTextColor(mint); isAllCaps = false }
             dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE)?.apply { setTextColor(muted); isAllCaps = false }
         }
@@ -367,8 +387,8 @@ class MainActivity : Activity() {
     private fun demoRow(vararg items: Pair<String, () -> Unit>): View = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL
         items.forEach { (t, f) -> addView(TextView(this@MainActivity).apply {
-            text = t; gravity = Gravity.CENTER; textSize = 12f; setTextColor(Color.WHITE); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            background = GradientDrawable().apply { setColor(0xFF161D27.toInt()); cornerRadius = dp(16).toFloat(); setStroke(dp(1), 0xFF222C39.toInt()) }; setPadding(dp(4), dp(12), dp(4), dp(12)); setOnClickListener { f() }
+            text = t; gravity = Gravity.CENTER; textSize = 12f; setTextColor(onSurf); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            background = GradientDrawable().apply { setColor(tinted(mint, 0.10f)); cornerRadius = dp(18).toFloat(); setStroke(dp(1), tinted(mint, 0.25f)) }; setPadding(dp(4), dp(12), dp(4), dp(12)); setOnClickListener { f() }
         }, LinearLayout.LayoutParams(0, dp(46), 1f).apply { marginStart = dp(3); marginEnd = dp(3); topMargin = dp(3); bottomMargin = dp(3) }) }
     }
 
@@ -391,75 +411,90 @@ class MainActivity : Activity() {
         letterSpacing = .14f; setPadding(dp(6), dp(30), dp(6), dp(10))
     }
 
-    private fun button(t: String, primary: Boolean = false, onClick: (View) -> Unit) = Button(this).apply {
-        text = t; isAllCaps = false; textSize = 15f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-        setTextColor(if (primary) 0xFF06201C.toInt() else Color.WHITE); gravity = Gravity.CENTER
-        backgroundTintList = null
-        background = GradientDrawable().apply {
-            cornerRadius = dp(20).toFloat()
-            if (primary) setColor(mint) else { setColor(0xFF161D27.toInt()); setStroke(dp(1), 0xFF263140.toInt()) }
+    /** M3 button: filled (primary) / tonal, fully-rounded expressive shape, colored by Material You. */
+    private fun button(t: String, primary: Boolean = false, onClick: (View) -> Unit) =
+        (if (primary) MaterialButton(this, null, com.google.android.material.R.attr.materialButtonStyle)
+         else MaterialButton(this, null, com.google.android.material.R.attr.materialButtonTonalStyle)).apply {
+            text = t; isAllCaps = false; textSize = 15f; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = Gravity.CENTER
+            stateListAnimator = null; elevation = dp(0).toFloat()
+            insetTop = dp(6); insetBottom = dp(6)
+            // expressive: full pill shape (M3 2.0 style corner)
+            shapeAppearanceModel = shapeAppearanceModel.toBuilder().setAllCornerSizes(dp(26).toFloat()).build()
+            setOnClickListener(onClick)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) }
         }
-        minHeight = dp(54); minimumHeight = dp(54); stateListAnimator = null; elevation = dp(0).toFloat()
-        setPadding(dp(18), dp(12), dp(18), dp(12))
-        setOnClickListener(onClick)
-        layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) }
+
+    /** Settings row that opens a multi-select list of installed apps; the chosen packages are stored as a StringSet. */
+    private fun appPickerRow(t: String, key: String): View {
+        val sub = label("", 12f, mint, bold = true)
+        fun refresh() { val n = prefs.getStringSet(key, emptySet())?.size ?: 0; sub.text = if (n == 0) "none selected" else "$n selected" }
+        refresh()
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(13), dp(14), dp(13)); tag = "row"
+            addView(TextView(this@MainActivity).apply { text = t; setTextColor(onSurf); textSize = 14f; includeFontPadding = false }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(sub)
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6); bottomMargin = dp(6) }
+        }
+        row.setOnClickListener { showAppPicker(key) { refresh() } }
+        return row
+    }
+
+    private fun showAppPicker(key: String, done: () -> Unit) {
+        val pm = packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val apps = pm.queryIntentActivities(intent, 0)
+            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+            .distinctBy { it.second }.sortedBy { it.first.lowercase() }
+        if (apps.isEmpty()) { Toast.makeText(this, "No apps found", Toast.LENGTH_SHORT).show(); return }
+        val names = apps.map { it.first }.toTypedArray()
+        val sel = (prefs.getStringSet(key, emptySet()) ?: emptySet()).toMutableSet()
+        val checked = apps.map { it.second in sel }.toBooleanArray()
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Auto-expand for apps")
+            .setMultiChoiceItems(names, checked) { _, which, isChecked -> if (isChecked) sel.add(apps[which].second) else sel.remove(apps[which].second) }
+            .setPositiveButton("Save") { _, _ ->
+                prefs.edit().putStringSet(key, sel).apply()
+                contentResolver.notifyChange(Uri.parse("content://${IslandConfig.AUTHORITY}/config"), null)
+                done()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun switchRow(t: String, key: String, def: Boolean, after: ((Boolean) -> Unit)? = null) = LinearLayout(this).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(16), dp(13), dp(14), dp(13)); tag = "row"
-        val text = TextView(this@MainActivity).apply { this.text = t; setTextColor(Color.WHITE); textSize = 14f; includeFontPadding = false; setLineSpacing(dp(2).toFloat(), 1f) }
+        val text = TextView(this@MainActivity).apply { this.text = t; setTextColor(onSurf); textSize = 14f; includeFontPadding = false; setLineSpacing(dp(2).toFloat(), 1f) }
         addView(text, LinearLayout.LayoutParams(0, -2, 1f))
-        addView(Switch(this@MainActivity).apply {
+        addView(MaterialSwitch(this@MainActivity).apply {   // M3 switch, auto-tinted with the dynamic primary
             isChecked = prefs.getBoolean(key, def)
-            showText = false
-            thumbTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(0xFF071513.toInt(), 0xFFB8C1CA.toInt()))
-            trackTintList = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(mint, 0xFF46515D.toInt()))
             setOnCheckedChangeListener { _, on -> put(key, on); after?.invoke(on) }
-        }, LinearLayout.LayoutParams(dp(54), dp(42)).apply { marginStart = dp(10) })
+        }, LinearLayout.LayoutParams(dp(56), -2).apply { marginStart = dp(10); gravity = Gravity.CENTER_VERTICAL })
     }
 
     private fun sliderRow(t: String, key: String, min: Int, max: Int, def: Int, unit: String, float: Boolean = false, onChange: ((Int) -> Unit)? = null): View {
         val cur = if (float) (prefs.getFloat(key, def / 100f) * 100).toInt() else prefs.getInt(key, def)
-        val title = label(t, 14f, Color.WHITE)
-        val value = label("$cur$unit", 12f, mint, bold = true).apply {
+        val title = label(t, 14f, onSurf)
+        val valTxt = label("$cur$unit", 12f, mint, bold = true).apply {
             gravity = Gravity.CENTER
-            background = rounded(0xFF1B2D2B.toInt(), 12)
+            background = rounded(tinted(mint, 0.14f), 12)
             setPadding(dp(11), dp(5), dp(11), dp(5))
         }
-        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; addView(title, LinearLayout.LayoutParams(0, -2, 1f)); addView(value) }
-        val bar = SeekBar(this).apply {
-            this.max = max - min; progress = (cur - min).coerceIn(0, max - min)
-            // thick rounded track with a mint gradient fill and a white thumb with a soft mint halo
-            val track = GradientDrawable().apply { setColor(0xFF242D39.toInt()); cornerRadius = dp(4).toFloat() }
-            val fill = android.graphics.drawable.ClipDrawable(
-                GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(0xFF3FBFAE.toInt(), mint)).apply { cornerRadius = dp(4).toFloat() },
-                Gravity.START, android.graphics.drawable.ClipDrawable.HORIZONTAL)
-            progressDrawable = android.graphics.drawable.LayerDrawable(arrayOf(track, fill)).apply {
-                setId(0, android.R.id.background); setId(1, android.R.id.progress)
-                for (i in 0..1) { setLayerHeight(i, dp(8)); setLayerGravity(i, Gravity.CENTER_VERTICAL) }
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; addView(title, LinearLayout.LayoutParams(0, -2, 1f)); addView(valTxt) }
+        val bar = Slider(this).apply {   // M3 slider, tinted with the dynamic primary
+            valueFrom = min.toFloat(); valueTo = max.toFloat(); stepSize = 1f; value = cur.coerceIn(min, max).toFloat()
+            setTickVisible(false)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            addOnChangeListener { _, v, fromUser ->
+                val i = v.toInt(); valTxt.text = "$i$unit"
+                if (fromUser) { if (float) put(key, i / 100f) else put(key, i); onChange?.invoke(i) }
             }
-            val halo = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0x3372E5D5); setSize(dp(32), dp(32)) }
-            val knob = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE); setSize(dp(20), dp(20)) }
-            thumb = android.graphics.drawable.LayerDrawable(arrayOf(halo, knob)).apply {
-                setLayerGravity(0, Gravity.CENTER); setLayerGravity(1, Gravity.CENTER)
-                setLayerSize(0, dp(32), dp(32)); setLayerSize(1, dp(20), dp(20))
-            }
-            splitTrack = false
-            thumbOffset = 0
-            setPadding(dp(16), dp(8), dp(16), dp(8))
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    val v = p + min; value.text = "$v$unit"
-                    if (fromUser) { if (float) put(key, v / 100f) else put(key, v); onChange?.invoke(v) }
-                }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(8)); tag = "row"
-            addView(heading); addView(bar, LinearLayout.LayoutParams(-1, dp(40)).apply { topMargin = dp(4) })
+            addView(heading); addView(bar, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         }
     }
 
@@ -468,8 +503,8 @@ class MainActivity : Activity() {
         val names = listOf("AMOLED", "Liquid", "Frost", "Material You", "Adaptive")
         val btns = ArrayList<TextView>()
         fun refresh(sel: Int) = btns.forEachIndexed { i, b ->
-            b.background = rounded(if (i == sel) 0xFF31534F.toInt() else 0xFF1C2430.toInt(), 14)
-            b.setTextColor(if (i == sel) 0xFFB8FFF2.toInt() else muted)
+            b.background = rounded(if (i == sel) tinted(mint, 0.20f) else tinted(onSurf, 0.07f), 18)
+            b.setTextColor(if (i == sel) mint else muted)
             b.typeface = Typeface.create("sans-serif-medium", if (i == sel) Typeface.BOLD else Typeface.NORMAL)
         }
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(12), dp(12), dp(12)); tag = "row" }
@@ -495,5 +530,7 @@ class MainActivity : Activity() {
     }
 
     private fun rounded(color: Int, r: Int) = android.graphics.drawable.GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
+    /** Same color with a fixed alpha, for tonal (expressive) chips and value badges. */
+    private fun tinted(c: Int, a: Float) = Color.argb((255 * a).toInt(), Color.red(c), Color.green(c), Color.blue(c))
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 }
