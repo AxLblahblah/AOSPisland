@@ -169,6 +169,7 @@ class IslandView(context: Context) : ViewGroup(context) {
     private val sDk = Spring(0f, restDelta = 0.004f)   // 0 = normal, 1 = deck: all bubbles piled on top of one another (swipe down on a bubble)
     private val sTop = Spring(0f)                      // vertical offset: the expanded card sits below the status bar
     private val sDg = Spring(0f, restDelta = 0.2f)     // horizontal clock-dodge offset in px (0 = normal position)
+    private val sSt = Spring(0f, restDelta = 0.004f)   // 0 = hidden, 1 = full-size island stacked behind the pill
     private var winTopPx = 0
     private fun statusBarPx(): Int {
         val id = resources.getIdentifier("status_bar_height", "dimen", "android")
@@ -599,7 +600,9 @@ class IslandView(context: Context) : ViewGroup(context) {
         val ccx = if (expanded) anchorX else pillScreenCx()
         var left = ccx - w / 2 - slop
         val right = ccx + w / 2 + slop
-        if (!expanded && extras.isNotEmpty()) left = min(left, (bubbleCx(pillCx(), extras.size - 1) - bubbleW() / 2f - dp(6)).toInt() + (pillScreenCx() - pillCx().toInt()))
+        // in stacked-island mode only the persistent bubble-only activities (Bluetooth) still take touch room
+        val lastBubbleIdx = if (config.stackedIsland) extras.indexOfLast { it.bubbleOnly } else extras.size - 1
+        if (!expanded && lastBubbleIdx >= 0) left = min(left, (bubbleCx(pillCx(), lastBubbleIdx) - bubbleW() / 2f - dp(6)).toInt() + (pillScreenCx() - pillCx().toInt()))
         val top = (if (expanded) expTop() else topPadPx().toFloat()).toInt()
         return android.graphics.Rect(left, top, right, top + h + slop)
     }
@@ -636,6 +639,9 @@ class IslandView(context: Context) : ViewGroup(context) {
 
     /** Depth of bubble i in the stack: 1 for the nearest, smaller and dimmer further back (while stacked or decked). */
     private fun bubbleDepth(i: Int): Float = 1f - 0.08f * i * max(sOv.value, sDk.value).coerceIn(0f, 1f)
+
+    /** In stacked-island mode the regular (non bubble-only) extras render as one full-size island behind the pill. */
+    private fun stackedExtras(): List<IslandActivity> = if (config.stackedIsland) extras.filter { !it.bubbleOnly } else emptyList()
 
     /**
      * Centre of bubble i. Normally the bubbles sit side by side left of the pill; with the "stack" setting on they
@@ -695,6 +701,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         sOv.stiffness = 240f * k; sOv.dampingRatio = 0.8f
         sDk.stiffness = 280f * k; sDk.dampingRatio = 0.8f
         sDg.stiffness = 220f * k; sDg.dampingRatio = 0.86f
+        sSt.stiffness = 260f * k; sSt.dampingRatio = 0.82f
         sTop.stiffness = 300f * k; sTop.dampingRatio = 0.86f
     }
 
@@ -722,8 +729,11 @@ class IslandView(context: Context) : ViewGroup(context) {
             initialized = true
             sW.snap(tw); sH.snap(th); sR.snap(tr); sTop.snap(sTop.target); sP.snap(sP.target); sA.snap(0f); sBs.forEach { it.snap(0f); it.target = 0f }
         }
-        // the secondary bubble is only shown next to the compact pill; it fades out while the card is open
-        sBs.forEachIndexed { i, sp -> sp.target = if (i < extras.size && !hidden && !expanded) 1f else 0f }
+        // the secondary bubble is only shown next to the compact pill; it fades out while the card is open.
+        // Stacked-island mode: regular activities render as the stacked island behind the pill instead, and
+        // only the persistent bubble-only activities (Bluetooth) stay as bubbles.
+        sBs.forEachIndexed { i, sp -> sp.target = if (i < extras.size && !hidden && !expanded && !(config.stackedIsland && !extras[i].bubbleOnly)) 1f else 0f }
+        sSt.target = if (!hidden && !expanded && stackedExtras().isNotEmpty()) 1f else 0f
         sOv.target = if (extras.size > BUBBLES_BEFORE_STACK || ((config.stackIcons || config.bubbleOverlap) && extras.isNotEmpty())) 1f else 0f
         if (expanded && deck) deck = false   // opening the card spreads the deck back out
         sDk.target = if (deck && !hidden && !expanded && extras.isNotEmpty()) 1f else 0f
@@ -755,10 +765,10 @@ class IslandView(context: Context) : ViewGroup(context) {
     private val frame = object : Runnable {
         override fun run() {
             val now = System.nanoTime(); val dt = (now - lastNs) / 1e9f; lastNs = now
-            sW.step(dt); sH.step(dt); sR.step(dt); sTop.step(dt); sP.step(dt); sA.step(dt); sOv.step(dt); sDk.step(dt); sDg.step(dt); sBs.forEach { it.step(dt) }
+            sW.step(dt); sH.step(dt); sR.step(dt); sTop.step(dt); sP.step(dt); sA.step(dt); sOv.step(dt); sDk.step(dt); sDg.step(dt); sSt.step(dt); sBs.forEach { it.step(dt) }
             applyVisuals()
             invalidate()
-            if (sW.settled && sH.settled && sR.settled && sTop.settled && sP.settled && sA.settled && sOv.settled && sDk.settled && sDg.settled && sBs.all { it.settled }) {
+            if (sW.settled && sH.settled && sR.settled && sTop.settled && sP.settled && sA.settled && sOv.settled && sDk.settled && sDg.settled && sSt.settled && sBs.all { it.settled }) {
                 running = false
                 syncWindow(true)
                 // Only the keyguard fully removes the view from drawing: an INVISIBLE view can stop receiving window
@@ -972,6 +982,14 @@ class IslandView(context: Context) : ViewGroup(context) {
         val pivotX = cx - sW.target / 2f + sW.target * f
         shapeRect.set(pivotX - w * f, sTop.value, pivotX + w * (1f - f), sTop.value + h)
         shapePath.reset(); shapePath.addRoundRect(shapeRect, rad, rad, Path.Direction.CW)
+        // Stacked-island mode: the next activity renders as a full-size island stacked BEHIND this one —
+        // same shape, a touch narrower, peeking out below the pill's bottom edge (spring-animated).
+        val stv = sSt.value.coerceIn(0f, 1f)
+        if (primary != null && stv > 0.01f) {
+            val inx = dpf(7f) * stv
+            val peek = dpf(6f) * stv
+            drawSurface(canvas, shapeRect.left + inx, shapeRect.top + peek, shapeRect.right - inx, shapeRect.bottom + peek, max(0f, rad - inx), stv, tintFor(stackedExtras().firstOrNull()))
+        }
         if (primary != null) drawSurface(canvas, shapeRect.left, shapeRect.top, shapeRect.right, shapeRect.bottom, rad, 1f, surfaceCur)
         primary?.let { if (it.kind == Kind.CHARGING) drawChargeFx(canvas, it, rad) }
         if (flashAt != 0L) drawFlash(canvas, rad)
@@ -1118,6 +1136,9 @@ class IslandView(context: Context) : ViewGroup(context) {
                     // deck: swipe down on a bubble piles every activity on top of one another (ColorOS style); swipe up spreads them back
                     deck && vertical && dy < -dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = false; applyTargets() }
                     downOnBubble && extras.isNotEmpty() && vertical && dy > dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = !deck; applyTargets() }
+                    // stacked-island mode: swipe down = next activity, swipe up = previous one. (Live
+                    // notifications keep swipe-up-to-clear, handled above; tap still expands.)
+                    !isExpanded && !downOnBubble && config.stackedIsland && stackedExtras().isNotEmpty() && vertical && abs(dy) > dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); onCycle?.invoke(if (dy > 0) 1 else -1) }
                     !isExpanded && !downOnBubble && dy > dp(22) && vertical -> expand()
                     // swipe sideways, either direction: hide the pill into the cutout (the same swipe on the cutout shows it again)
                     !isExpanded && abs(dx) > dp(40) && !vertical -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); userHidden = true; applyTargets() }

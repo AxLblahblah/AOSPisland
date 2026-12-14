@@ -95,6 +95,8 @@ data class IslandConfig(
     val stackIcons: Boolean = false,
     /** Let consecutive bubbles partially overlap each other (nearest on top) instead of sitting side by side. */
     val bubbleOverlap: Boolean = false,
+    /** Regular activities render as one full-size island stacked behind the pill; vertical swipes switch activities. */
+    val stackedIsland: Boolean = false,
     /** Slide the compact island sideways when it would touch the status-bar clock; slide back when clear. */
     val dodgeClock: Boolean = false,
     /** Extra bubble diameter in dp (0 = the bubbles match the pill's height). */
@@ -166,7 +168,7 @@ data class IslandConfig(
                 startOnBoot = b("startOnBoot", d.startOnBoot),
                 windowType = i("windowType", d.windowType),
                 maxActivities = i("maxActivities", d.maxActivities).coerceIn(2, 5), stackIcons = b("stackIcons", d.stackIcons),
-                bubbleOverlap = b("bubbleOverlap", d.bubbleOverlap), dodgeClock = b("dodgeClock", d.dodgeClock),
+                bubbleOverlap = b("bubbleOverlap", d.bubbleOverlap), stackedIsland = b("stackedIsland", d.stackedIsland), dodgeClock = b("dodgeClock", d.dodgeClock),
                 bubbleSizeDp = i("bubbleSizeDp", d.bubbleSizeDp).coerceIn(-20, 40), bubbleXOffsetDp = i("bubbleXOffsetDp", d.bubbleXOffsetDp).coerceIn(-150, 150),
                 bubbleYOffsetDp = i("bubbleYOffsetDp", d.bubbleYOffsetDp).coerceIn(-60, 60),
                 bubbleExtraWDp = i("bubbleExtraWDp", d.bubbleExtraWDp).coerceIn(-60, 120), bubbleExtraHDp = i("bubbleExtraHDp", d.bubbleExtraHDp).coerceIn(-60, 120),
