@@ -97,6 +97,14 @@ data class IslandConfig(
     val bubbleOverlap: Boolean = false,
     /** Regular activities render as one full-size island stacked behind the pill; vertical swipes switch activities. */
     val stackedIsland: Boolean = false,
+    /** Stacked island size adjust in dp: shrinks/grows the stacked island relative to the pill (-20..40). */
+    val stackedSizeDp: Int = 0,
+    /** Stacked island horizontal offset in dp. */
+    val stackedXOffsetDp: Int = 0,
+    /** Stacked island vertical offset in dp (how far it peeks out below the pill; default look = 6dp peek). */
+    val stackedYOffsetDp: Int = 0,
+    /** When expanded, taps (on the island or anywhere else) never close it; only an upward swipe collapses it. */
+    val stickyExpand: Boolean = false,
     /** Slide the compact island sideways when it would touch the status-bar clock; slide back when clear. */
     val dodgeClock: Boolean = false,
     /** Extra bubble diameter in dp (0 = the bubbles match the pill's height). */
@@ -168,7 +176,12 @@ data class IslandConfig(
                 startOnBoot = b("startOnBoot", d.startOnBoot),
                 windowType = i("windowType", d.windowType),
                 maxActivities = i("maxActivities", d.maxActivities).coerceIn(2, 5), stackIcons = b("stackIcons", d.stackIcons),
-                bubbleOverlap = b("bubbleOverlap", d.bubbleOverlap), stackedIsland = b("stackedIsland", d.stackedIsland), dodgeClock = b("dodgeClock", d.dodgeClock),
+                bubbleOverlap = b("bubbleOverlap", d.bubbleOverlap), stackedIsland = b("stackedIsland", d.stackedIsland),
+                stackedSizeDp = i("stackedSizeDp", d.stackedSizeDp).coerceIn(-20, 40),
+                stackedXOffsetDp = i("stackedXOffsetDp", d.stackedXOffsetDp).coerceIn(-150, 150),
+                stackedYOffsetDp = i("stackedYOffsetDp", d.stackedYOffsetDp).coerceIn(-60, 60),
+                stickyExpand = b("stickyExpand", d.stickyExpand),
+                dodgeClock = b("dodgeClock", d.dodgeClock),
                 bubbleSizeDp = i("bubbleSizeDp", d.bubbleSizeDp).coerceIn(-20, 40), bubbleXOffsetDp = i("bubbleXOffsetDp", d.bubbleXOffsetDp).coerceIn(-150, 150),
                 bubbleYOffsetDp = i("bubbleYOffsetDp", d.bubbleYOffsetDp).coerceIn(-60, 60),
                 bubbleExtraWDp = i("bubbleExtraWDp", d.bubbleExtraWDp).coerceIn(-60, 120), bubbleExtraHDp = i("bubbleExtraHDp", d.bubbleExtraHDp).coerceIn(-60, 120),

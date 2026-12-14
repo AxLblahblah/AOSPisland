@@ -986,9 +986,11 @@ class IslandView(context: Context) : ViewGroup(context) {
         // same shape, a touch narrower, peeking out below the pill's bottom edge (spring-animated).
         val stv = sSt.value.coerceIn(0f, 1f)
         if (primary != null && stv > 0.01f) {
-            val inx = dpf(7f) * stv
-            val peek = dpf(6f) * stv
-            drawSurface(canvas, shapeRect.left + inx, shapeRect.top + peek, shapeRect.right - inx, shapeRect.bottom + peek, max(0f, rad - inx), stv, tintFor(stackedExtras().firstOrNull()))
+            // size / horizontal / vertical sliders mirror the bubble sliders; the default look is a 6dp bottom peek
+            val inx = (dpf(7f) + dpf(config.stackedSizeDp.coerceIn(-20, 40) * 0.5f)) * stv
+            val peek = (dpf(6f) + dpf(config.stackedYOffsetDp.coerceIn(-60, 60).toFloat())) * stv
+            val xoff = dpf(config.stackedXOffsetDp.coerceIn(-150, 150).toFloat()) * stv
+            drawSurface(canvas, shapeRect.left + inx + xoff, shapeRect.top + peek, shapeRect.right - inx + xoff, shapeRect.bottom + peek, max(0f, rad - inx), stv, tintFor(stackedExtras().firstOrNull()))
         }
         if (primary != null) drawSurface(canvas, shapeRect.left, shapeRect.top, shapeRect.right, shapeRect.bottom, rad, 1f, surfaceCur)
         primary?.let { if (it.kind == Kind.CHARGING) drawChargeFx(canvas, it, rad) }
@@ -1088,7 +1090,7 @@ class IslandView(context: Context) : ViewGroup(context) {
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val p = primary
-        if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) { if (isExpanded && !inputMode) collapse(); return false }
+        if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) { if (isExpanded && !inputMode && !config.stickyExpand) collapse(); return false }
         if (p == null) {
             // bubble-only state: a tap on a bubble (e.g. Bluetooth) peeks it
             if (suppressed || lockHidden || userHidden || sA.value < 0.5f) return false
@@ -1136,14 +1138,15 @@ class IslandView(context: Context) : ViewGroup(context) {
                     // deck: swipe down on a bubble piles every activity on top of one another (ColorOS style); swipe up spreads them back
                     deck && vertical && dy < -dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = false; applyTargets() }
                     downOnBubble && extras.isNotEmpty() && vertical && dy > dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = !deck; applyTargets() }
-                    // stacked-island mode: swipe down = next activity, swipe up = previous one. (Live
-                    // notifications keep swipe-up-to-clear, handled above; tap still expands.)
-                    !isExpanded && !downOnBubble && config.stackedIsland && stackedExtras().isNotEmpty() && vertical && abs(dy) > dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); onCycle?.invoke(if (dy > 0) 1 else -1) }
+                    // stacked-island mode: swipe up switches to the next activity (swipe down still expands,
+                    // live notifications keep swipe-up-to-clear, handled above)
+                    !isExpanded && !downOnBubble && config.stackedIsland && stackedExtras().isNotEmpty() && vertical && dy < -dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); onCycle?.invoke(1) }
                     !isExpanded && !downOnBubble && dy > dp(22) && vertical -> expand()
                     // swipe sideways, either direction: hide the pill into the cutout (the same swipe on the cutout shows it again)
                     !isExpanded && abs(dx) > dp(40) && !vertical -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); userHidden = true; applyTargets() }
                     abs(dx) < slop * 2 && abs(dy) < slop * 2 -> {
                         if (config.tapExpands && !isExpanded && p.expandable) expand()
+                        else if (isExpanded && config.stickyExpand) { /* sticky: taps never close the card */ }
                         else { onOpen?.invoke(p); if (isExpanded) collapse() }
                     }
                 }

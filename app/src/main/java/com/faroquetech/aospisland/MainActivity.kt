@@ -101,6 +101,7 @@ class MainActivity : Activity() {
             xOffsetDp = prefs.getInt("xOffsetDp", 0), amoledBorder = prefs.getBoolean("amoledBorder", false), showVisualizer = prefs.getBoolean("showVisualizer", true), realtimeVisualizer = prefs.getBoolean("realtimeVisualizer", false), visualizerDp = prefs.getInt("visualizerDp", 22), visualizerTopPadDp = prefs.getInt("visualizerTopPadDp", 0), stackIcons = prefs.getBoolean("stackIcons", false), bubbleOverlap = prefs.getBoolean("bubbleOverlap", false), stackedIsland = prefs.getBoolean("stackedIsland", false),
             bubbleSizeDp = prefs.getInt("bubbleSizeDp", 0), bubbleXOffsetDp = prefs.getInt("bubbleXOffsetDp", 0), bubbleYOffsetDp = prefs.getInt("bubbleYOffsetDp", 0),
             bubbleExtraWDp = prefs.getInt("bubbleExtraWDp", 0), bubbleExtraHDp = prefs.getInt("bubbleExtraHDp", 0),
+            stackedSizeDp = prefs.getInt("stackedSizeDp", 0), stackedXOffsetDp = prefs.getInt("stackedXOffsetDp", 0), stackedYOffsetDp = prefs.getInt("stackedYOffsetDp", 0), stickyExpand = prefs.getBoolean("stickyExpand", false),
             glassBlurDp = prefs.getInt("glassBlurDp", 12), glassRefrHeightPct = prefs.getInt("glassRefrHeightPct", 20), glassRefrAmountPct = prefs.getInt("glassRefrAmountPct", 20), glassAberrationPct = prefs.getInt("glassAberrationPct", 0))
         preview.setGeometry(dp(30), dp(36), sw)
         box.addView(preview, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(210)).apply { topMargin = dp(12) })
@@ -144,7 +145,10 @@ class MainActivity : Activity() {
         root.addView(sliderRow("Bubble extra width", "bubbleExtraWDp", -60, 120, 0, "dp") { preview.config = preview.config.copy(bubbleExtraWDp = it) })
         root.addView(sliderRow("Bubble extra height", "bubbleExtraHDp", -60, 120, 0, "dp") { preview.config = preview.config.copy(bubbleExtraHDp = it) })
         root.addView(switchRow("Tuck bubbles under the island", "bubbleOverlap", false) { preview.config = preview.config.copy(bubbleOverlap = it) })
-        root.addView(switchRow("Stacked island: full-size island behind the pill, swipe up/down to switch", "stackedIsland", false) { preview.config = preview.config.copy(stackedIsland = it) })
+        root.addView(switchRow("Stacked island: full-size island behind the pill, swipe up to switch", "stackedIsland", false) { preview.config = preview.config.copy(stackedIsland = it) })
+        root.addView(sliderRow("Stacked island size", "stackedSizeDp", -20, 40, 0, "dp") { preview.config = preview.config.copy(stackedSizeDp = it) })
+        root.addView(sliderRow("Stacked island horizontal offset", "stackedXOffsetDp", -150, 150, 0, "dp") { preview.config = preview.config.copy(stackedXOffsetDp = it) })
+        root.addView(sliderRow("Stacked island vertical offset (peek)", "stackedYOffsetDp", -60, 60, 0, "dp") { preview.config = preview.config.copy(stackedYOffsetDp = it) })
         root.addView(section("STYLE"))
         root.addView(styleRow())
         root.addView(sliderRow("Glass opacity (Liquid / Frost only)", "glassTintPct", 10, 100, 55, "%"))
@@ -164,6 +168,7 @@ class MainActivity : Activity() {
         root.addView(sliderRow("Animation speed", "animSpeed", 50, 200, 100, "%", float = true))
         root.addView(switchRow("Blur transitions (Android 12+)", "blur", true)); root.addView(switchRow("Haptic feedback", "haptics", true)); root.addView(switchRow("Tap expands the island (instead of opening the app)", "tapExpands", true))
         root.addView(switchRow("iOS squash & stretch motion", "iosMotion", true))
+        root.addView(switchRow("Sticky expanded island: taps never close it, swipe up to close", "stickyExpand", false))
         root.addView(sliderRow("Animation origin (0 = left, 50 = centre, 100 = right)", "animPivotPct", 0, 100, 50, "%") { preview.config = preview.config.copy(animPivotPct = it) })
         root.addView(switchRow("Hide in landscape", "hideInLandscape", true)); root.addView(switchRow("Hide in fullscreen apps (experimental)", "hideInFullscreen", false))
         root.addView(switchRow("Start on boot (overlay mode)", "startOnBoot", true))
@@ -319,7 +324,7 @@ class MainActivity : Activity() {
         prefs.edit().apply { when (v) { is Boolean -> putBoolean(key, v); is Int -> putInt(key, v); is Float -> putFloat(key, v) } }.apply()
         contentResolver.notifyChange(Uri.parse("content://${IslandConfig.AUTHORITY}/config"), null)   // wakes the SystemUI module
         val cfg = IslandConfig.load(this)
-        preview.config = IslandConfig(enabled = true, islandStyle = cfg.islandStyle, glassTintPct = cfg.glassTintPct, glassBlurDp = cfg.glassBlurDp, glassRefrHeightPct = cfg.glassRefrHeightPct, glassRefrAmountPct = cfg.glassRefrAmountPct, glassAberrationPct = cfg.glassAberrationPct, blur = cfg.blur, haptics = cfg.haptics, animSpeed = cfg.animSpeed, widthTrimDp = cfg.widthTrimDp, cardWidthDp = cfg.cardWidthDp, tapExpands = cfg.tapExpands, xOffsetDp = cfg.xOffsetDp, amoledBorder = cfg.amoledBorder, showVisualizer = cfg.showVisualizer, realtimeVisualizer = cfg.realtimeVisualizer, visualizerDp = cfg.visualizerDp, visualizerTopPadDp = cfg.visualizerTopPadDp, stackIcons = cfg.stackIcons, bubbleSizeDp = cfg.bubbleSizeDp, bubbleXOffsetDp = cfg.bubbleXOffsetDp, bubbleYOffsetDp = cfg.bubbleYOffsetDp, bubbleExtraWDp = cfg.bubbleExtraWDp, bubbleExtraHDp = cfg.bubbleExtraHDp, bubbleOverlap = cfg.bubbleOverlap, stackedIsland = cfg.stackedIsland)
+        preview.config = IslandConfig(enabled = true, islandStyle = cfg.islandStyle, glassTintPct = cfg.glassTintPct, glassBlurDp = cfg.glassBlurDp, glassRefrHeightPct = cfg.glassRefrHeightPct, glassRefrAmountPct = cfg.glassRefrAmountPct, glassAberrationPct = cfg.glassAberrationPct, blur = cfg.blur, haptics = cfg.haptics, animSpeed = cfg.animSpeed, widthTrimDp = cfg.widthTrimDp, cardWidthDp = cfg.cardWidthDp, tapExpands = cfg.tapExpands, xOffsetDp = cfg.xOffsetDp, amoledBorder = cfg.amoledBorder, showVisualizer = cfg.showVisualizer, realtimeVisualizer = cfg.realtimeVisualizer, visualizerDp = cfg.visualizerDp, visualizerTopPadDp = cfg.visualizerTopPadDp, stackIcons = cfg.stackIcons, bubbleSizeDp = cfg.bubbleSizeDp, bubbleXOffsetDp = cfg.bubbleXOffsetDp, bubbleYOffsetDp = cfg.bubbleYOffsetDp, bubbleExtraWDp = cfg.bubbleExtraWDp, bubbleExtraHDp = cfg.bubbleExtraHDp, bubbleOverlap = cfg.bubbleOverlap, stackedIsland = cfg.stackedIsland, stackedSizeDp = cfg.stackedSizeDp, stackedXOffsetDp = cfg.stackedXOffsetDp, stackedYOffsetDp = cfg.stackedYOffsetDp, stickyExpand = cfg.stickyExpand)
         preview.setGeometry(dp(30), dp(36), resources.displayMetrics.widthPixels)
     }
 
