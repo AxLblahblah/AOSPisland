@@ -105,6 +105,8 @@ data class IslandConfig(
     val stackedYOffsetDp: Int = 0,
     /** When expanded, taps (on the island or anywhere else) never close it; only an upward swipe collapses it. */
     val stickyExpand: Boolean = false,
+    /** Stacked island: vertical swipes on the pill switch to the next / previous notification instead of expanding. */
+    val stackedSwipeCycle: Boolean = true,
     /** Slide the compact island sideways when it would touch the status-bar clock; slide back when clear. */
     val dodgeClock: Boolean = false,
     /** Extra bubble diameter in dp (0 = the bubbles match the pill's height). */
@@ -180,7 +182,7 @@ data class IslandConfig(
                 stackedSizeDp = i("stackedSizeDp", d.stackedSizeDp).coerceIn(-20, 40),
                 stackedXOffsetDp = i("stackedXOffsetDp", d.stackedXOffsetDp).coerceIn(-150, 150),
                 stackedYOffsetDp = i("stackedYOffsetDp", d.stackedYOffsetDp).coerceIn(-60, 60),
-                stickyExpand = b("stickyExpand", d.stickyExpand),
+                stickyExpand = b("stickyExpand", d.stickyExpand), stackedSwipeCycle = b("stackedSwipeCycle", d.stackedSwipeCycle),
                 dodgeClock = b("dodgeClock", d.dodgeClock),
                 bubbleSizeDp = i("bubbleSizeDp", d.bubbleSizeDp).coerceIn(-20, 40), bubbleXOffsetDp = i("bubbleXOffsetDp", d.bubbleXOffsetDp).coerceIn(-150, 150),
                 bubbleYOffsetDp = i("bubbleYOffsetDp", d.bubbleYOffsetDp).coerceIn(-60, 60),

@@ -1138,9 +1138,9 @@ class IslandView(context: Context) : ViewGroup(context) {
                     // deck: swipe down on a bubble piles every activity on top of one another (ColorOS style); swipe up spreads them back
                     deck && vertical && dy < -dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = false; applyTargets() }
                     downOnBubble && extras.isNotEmpty() && vertical && dy > dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); deck = !deck; applyTargets() }
-                    // stacked-island mode: swipe up switches to the next activity (swipe down still expands,
-                    // live notifications keep swipe-up-to-clear, handled above)
-                    !isExpanded && !downOnBubble && config.stackedIsland && stackedExtras().isNotEmpty() && vertical && dy < -dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); onCycle?.invoke(1) }
+                    // stacked-island mode (toggle): swipe down = next notification, swipe up = previous one.
+                    // (Live notifications keep swipe-up-to-clear, handled above.)
+                    !isExpanded && !downOnBubble && config.stackedIsland && config.stackedSwipeCycle && stackedExtras().isNotEmpty() && vertical && abs(dy) > dp(22) -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); onCycle?.invoke(if (dy > 0) 1 else -1) }
                     !isExpanded && !downOnBubble && dy > dp(22) && vertical -> expand()
                     // swipe sideways, either direction: hide the pill into the cutout (the same swipe on the cutout shows it again)
                     !isExpanded && abs(dx) > dp(40) && !vertical -> { haptic(HapticFeedbackConstants.CONTEXT_CLICK); userHidden = true; applyTargets() }
