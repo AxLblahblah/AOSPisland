@@ -89,10 +89,10 @@ data class IslandConfig(
     val topClearanceDp: Int = 0,
 ) {
     companion object {
-        /** Shown in the app status and in the SystemUI hook log, to verify which build is really running. */
-        const val BUILD = "1.0"
+        /** Shown in the app About screen and in the SystemUI hook log, to verify which build is really running. */
+        val BUILD: String = BuildConfig.GIT_SHA
         /** Shown as the app version in About. */
-        const val VERSION = "1.0"
+        const val VERSION = "1.1"
         /** "Check for update" opens this link. Paste the real URL here (e.g. the Telegram post / release page); blank = button says "not set yet". */
         const val UPDATE_URL = ""
         /** "Donate with PayPal" opens this link (e.g. https://www.paypal.com/paypalme/yourname). Blank = the button says "coming soon". */

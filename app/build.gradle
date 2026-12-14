@@ -1,6 +1,11 @@
 apply plugin: 'com.android.application'
 apply plugin: 'org.jetbrains.kotlin.android'
 
+def gitSha = 'dev'
+try {
+    gitSha = ('git rev-parse --short HEAD').execute().text.trim() ?: 'dev'
+} catch (ignored) {}
+
 android {
     namespace 'com.faroquetech.aospisland'
     compileSdk 35
@@ -9,8 +14,13 @@ android {
         applicationId 'com.faroquetech.aospisland'
         minSdk 26
         targetSdk 34
-        versionCode 19
-        versionName '1.0'
+        versionCode 20
+        versionName '1.1'
+        buildConfigField "String", "GIT_SHA", "\"${gitSha}\""
+    }
+
+    buildFeatures {
+        buildConfig true
     }
 
     signingConfigs {

@@ -165,7 +165,7 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(8), dp(16), dp(8)); isClickable = true; setOnClickListener { closeAbout() }
         })
         root.addView(label("About", 34f, Color.WHITE, bold = true).apply { letterSpacing = -.02f; setPadding(0, dp(14), 0, 0) })
-        root.addView(label("AOSP Island · version ${IslandConfig.VERSION}", 15f, muted).apply { setPadding(0, dp(6), 0, dp(10)) })
+        root.addView(label("AOSP Island · v${IslandConfig.VERSION} · build ${IslandConfig.BUILD}", 15f, muted).apply { setPadding(0, dp(6), 0, dp(10)) })
 
         root.addView(aboutRow("AOSP Island", "Dynamic-island style live activities for your AOSP ROM: media, calls, timers, downloads, notifications with inline reply, charging, Bluetooth, hotspot and a lock-screen Now Bar."))
         root.addView(aboutRow("Version", IslandConfig.VERSION))

@@ -547,17 +547,21 @@ class IslandView(context: Context) : ViewGroup(context) {
      */
     private fun bubbleCx(pillCx: Float, i: Int): Float {
         val spaced = bubbleFirstCx(pillCx) - i * (bubbleW() + dp(6))
-        // deck mode: the bubbles pile onto one another in a tight cascade just left of the pill (ColorOS style)
+        // deck mode: the cards slide out from behind the island's left edge, each fanned a little further left,
+        // so they visibly pile on top of one another (ColorOS style) even when there is only one bubble
         val dk = sDk.value.coerceIn(0f, 1f)
-        var cx = if (dk > 0.001f) {
-            val fan = bubbleFirstCx(pillCx) - i * bubbleW() * 0.38f
-            spaced + (fan - spaced) * dk
-        } else spaced
+        var cx = spaced
+        if (dk > 0.001f) {
+            val pillLeft = pillCx - max(sW.value, bubbleBaseW()) / 2f
+            val peek = (bubbleW() * 0.55f - i * dpf(10f)).coerceAtLeast(dpf(4f))
+            val fan = pillLeft + bubbleW() / 2f - peek
+            cx += (fan - cx) * dk
+        }
         val ov = sOv.value.coerceIn(0f, 1f)
         if (!config.stackIcons || ov <= 0.001f) return cx + bubbleXd()
         val peek = (dpf(12f) - i * dpf(5f)).coerceAtLeast(dpf(2f))
         val tucked = pillCx - max(sW.value, bubbleBaseW()) / 2f + bubbleW() / 2f - peek
-        cx += (tucked - cx) * ov
+        cx += (tucked - cx) * ov * (1f - dk)
         return cx + bubbleXd()
     }
 
