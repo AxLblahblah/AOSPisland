@@ -64,6 +64,11 @@ class IslandView(context: Context) : ViewGroup(context) {
                 if (rp != null) bind(rp, rawExtras) else applyTargets()
             } else applyTargets()
             if (old.bubbleSizeDp != v.bubbleSizeDp || old.bubbleExtraWDp != v.bubbleExtraWDp || old.bubbleExtraHDp != v.bubbleExtraHDp) requestLayout()   // the bubbles' measured glyph size follows the geometry
+            // glass material sliders (and style switches): drop the card's cached refraction effect and re-apply
+            if (old.islandStyle != v.islandStyle || old.glassBlurDp != v.glassBlurDp || old.glassRefrHeightPct != v.glassRefrHeightPct || old.glassRefrAmountPct != v.glassRefrAmountPct || old.glassAberrationPct != v.glassAberrationPct) {
+                card?.let { it.tag = null; it.setRenderEffect(null) }
+                applyVisuals()
+            }
             if (old.topClearanceDp != v.topClearanceDp) { requestLayout(); sTop.snap(sTop.target) }   // the window moves instantly; the pill must not lag behind or it shows cut
             // feature switched off: never stay hidden (runs after the applyTargets above, so re-apply explicitly)
             if (fullscreenHidden && !v.hideInFullscreen) { fullscreenHidden = false; applyTargets() }
@@ -213,6 +218,7 @@ class IslandView(context: Context) : ViewGroup(context) {
     private var surfaceTarget = Color.BLACK
     private var surfaceAnim: ValueAnimator? = null
     private val gTone = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val gFx = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private fun sysColor(id: Int, fallback: Int): Int =
         if (Build.VERSION.SDK_INT >= 31) try { context.getColor(id) } catch (ignored: Throwable) { fallback } else fallback
@@ -305,17 +311,32 @@ class IslandView(context: Context) : ViewGroup(context) {
         gEdge.strokeWidth = dpf(1f); gEdge.color = Color.argb((0x2E * al).toInt(), 0, 0, 0)
         c.drawRoundRect(l - hl, t - hl, r + hl, b + hl, rad + hl, rad + hl, gEdge)
         if (style == 1) {
-            // LIQUID GLASS: clear tint + diagonal sheen + specular band + bright refractive rim
+            // LIQUID GLASS: clear tint + (Android 13+) ported Kyant0 highlight shader / older: diagonal sheen + specular band + bright refractive rim
             gBase.color = Color.argb((255 * tint * al).toInt(), 12, 12, 16)
             c.drawRoundRect(l, t, r, b, rad, rad, gBase)
-            gSheen.shader.setLocalMatrix(gM); gSheen.alpha = ia
-            c.drawRoundRect(l, t, r, b, rad, rad, gSheen)
-            gSpec.shader.setLocalMatrix(gM); gSpec.alpha = ia
-            val inx = min(w, h) * 0.12f
-            c.drawRoundRect(l + inx, t + h * 0.06f, r - inx, t + h * 0.52f, rad * 0.7f, rad * 0.7f, gSpec)
-            val sw = max(dpf(1.1f), min(w, h) * 0.04f)
-            gRim.strokeWidth = sw; gRim.shader.setLocalMatrix(gM); gRim.alpha = ia
-            c.drawRoundRect(l + sw / 2f, t + sw / 2f, r - sw / 2f, b - sw / 2f, max(0f, rad - sw / 2f), max(0f, rad - sw / 2f), gRim)
+            val hls = if (LiquidGlass.supported()) LiquidGlass.highlightShader() else null
+            if (hls != null) {
+                // Kyant0 Highlight.Default: additive 45° sheen whose intensity follows the rounded-rect SDF gradient
+                hls.setFloatUniform("size", w, h)
+                hls.setFloatUniform("cornerRadii", rad, rad, rad, rad)
+                hls.setColorUniform("color", Color.WHITE)
+                hls.setFloatUniform("angle", 0.7853982f)
+                hls.setFloatUniform("falloff", 1f)
+                gFx.shader = hls; gFx.alpha = (255 * 0.5f * al).toInt(); gFx.blendMode = android.graphics.BlendMode.PLUS
+                c.save(); c.translate(l, t)
+                c.drawRoundRect(0f, 0f, w, h, rad, rad, gFx)
+                c.restore()
+                gFx.shader = null; gFx.blendMode = null
+            } else {
+                gSheen.shader.setLocalMatrix(gM); gSheen.alpha = ia
+                c.drawRoundRect(l, t, r, b, rad, rad, gSheen)
+                gSpec.shader.setLocalMatrix(gM); gSpec.alpha = ia
+                val inx = min(w, h) * 0.12f
+                c.drawRoundRect(l + inx, t + h * 0.06f, r - inx, t + h * 0.52f, rad * 0.7f, rad * 0.7f, gSpec)
+                val sw = max(dpf(1.1f), min(w, h) * 0.04f)
+                gRim.strokeWidth = sw; gRim.shader.setLocalMatrix(gM); gRim.alpha = ia
+                c.drawRoundRect(l + sw / 2f, t + sw / 2f, r - sw / 2f, b - sw / 2f, max(0f, rad - sw / 2f), max(0f, rad - sw / 2f), gRim)
+            }
         } else {
             // FROST GLASS: milky grey tint + white veil + diffuse top glow + fine grain + soft uniform rim
             gBase.color = Color.argb((255 * tint * 0.9f * al).toInt(), 34, 34, 40)
@@ -770,8 +791,14 @@ class IslandView(context: Context) : ViewGroup(context) {
             bubble.translationY = bubbleCy() - topPadPx() - pillH / 2f   // follow the bubble's vertical offset slider
         }
         alpha = sA.value.coerceIn(0f, 1f)
+        // Liquid glass (Android 13+): the expanded card's content refracts through the island's rounded-rect
+        // SDF (Kyant0/AndroidLiquidGlass lens) instead of being blurred; lead/trail keep the transition blur.
+        val liquid = config.islandStyle == 1 && LiquidGlass.supported() && config.glassRefrHeightPct > 0 && config.glassRefrAmountPct > 0
+        if (c != null && liquid) setGlassFx(c)
         if (config.blur && Build.VERSION.SDK_INT >= 31) {
-            setBlur(lead, (1f - ca) * dpf(8f)); setBlur(trail, (1f - ca) * dpf(8f)); c?.let { setBlur(it, (1f - xa) * dpf(14f)) }
+            val bpx = if (config.islandStyle == 1) dpf(config.glassBlurDp.coerceIn(0, 32).toFloat()) else dpf(8f)
+            setBlur(lead, (1f - ca) * bpx); setBlur(trail, (1f - ca) * bpx)
+            if (c != null && !liquid) setBlur(c, (1f - xa) * bpx)
         }
     }
 
@@ -781,6 +808,37 @@ class IslandView(context: Context) : ViewGroup(context) {
         if (v.tag == r) return
         v.tag = r
         v.setRenderEffect(if (r <= 0) null else RenderEffect.createBlurEffect(r.toFloat(), r.toFloat(), Shader.TileMode.CLAMP))
+    }
+
+    /** Kyant0/AndroidLiquidGlass refraction applied to the expanded card's content: pixels inside the island's
+     *  refraction band bend along the rounded-rect SDF, with optional chromatic dispersion. The uniform `offset`
+     *  maps the card's own coordinate space into island space. Tag-guarded so the effect is only rebuilt when
+     *  geometry or sliders change. */
+    private fun setGlassFx(v: View) {
+        val w = shapeRect.width(); val h = shapeRect.height()
+        if (w <= 0f || h <= 0f) return
+        val minD = min(w, h)
+        val refH = config.glassRefrHeightPct.coerceIn(0, 100) / 100f * minD * 0.5f
+        val refA = config.glassRefrAmountPct.coerceIn(0, 100) / 100f * minD
+        if (refH <= 0.5f || refA <= 0.5f) {
+            if (v.tag != null) { v.tag = null; v.setRenderEffect(null) }
+            return
+        }
+        val ab = config.glassAberrationPct.coerceIn(0, 100) / 100f
+        val sh = (if (ab > 0f) LiquidGlass.dispersionShader() else LiquidGlass.refractionShader()) ?: return
+        val ox = v.x - shapeRect.left; val oy = v.y - shapeRect.top
+        val rad = min(sR.value, minD / 2f)
+        val key = "lg${(refH * 2).toInt()}_${(refA * 2).toInt()}_${(ab * 100).toInt()}_${ox.toInt()}_${oy.toInt()}_${w.toInt()}_${h.toInt()}_${rad.toInt()}"
+        if (v.tag == key) return
+        v.tag = key
+        sh.setFloatUniform("size", w, h)
+        sh.setFloatUniform("offset", ox, oy)
+        sh.setFloatUniform("cornerRadii", rad, rad, rad, rad)
+        sh.setFloatUniform("refractionHeight", refH)
+        sh.setFloatUniform("refractionAmount", -refA)
+        sh.setFloatUniform("depthEffect", 1f)
+        if (ab > 0f) sh.setFloatUniform("chromaticAberration", ab)
+        v.setRenderEffect(RenderEffect.createRuntimeShaderEffect(sh, "content"))
     }
 
     // =====================================================================================================

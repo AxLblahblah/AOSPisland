@@ -16,6 +16,14 @@ data class IslandConfig(
     val islandStyle: Int = 0,
     /** Glass opacity (10..100 %) for the glass styles: how strongly the dark tint covers what is behind the island. */
     val glassTintPct: Int = 55,
+    /** Liquid glass (Android 13+): content blur radius in dp (Kyant0/AndroidLiquidGlass "blur radius" slider). */
+    val glassBlurDp: Int = 12,
+    /** Liquid glass: refraction depth, 0..100 % of half the island's short side (library "refraction height"). */
+    val glassRefrHeightPct: Int = 20,
+    /** Liquid glass: refraction amount, 0..100 % of the island's short side (library "refraction amount"). */
+    val glassRefrAmountPct: Int = 20,
+    /** Liquid glass: chromatic dispersion strength at the edges, 0..100 % (0 = plain refraction). */
+    val glassAberrationPct: Int = 0,
     val haptics: Boolean = true,
     val yOffsetDp: Int = 0,
     /** Island horizontal offset from the cutout, in dp (negative = left). The expanded card stays centered on the cutout. */
@@ -134,6 +142,10 @@ data class IslandConfig(
                 animSpeed = f("animSpeed", d.animSpeed).coerceIn(0.5f, 2f),
                 blur = b("blur", d.blur), haptics = b("haptics", d.haptics),
                 islandStyle = i("islandStyle", d.islandStyle).coerceIn(0, 4), glassTintPct = i("glassTintPct", d.glassTintPct).coerceIn(10, 100),
+                glassBlurDp = i("glassBlurDp", d.glassBlurDp).coerceIn(0, 32),
+                glassRefrHeightPct = i("glassRefrHeightPct", d.glassRefrHeightPct).coerceIn(0, 100),
+                glassRefrAmountPct = i("glassRefrAmountPct", d.glassRefrAmountPct).coerceIn(0, 100),
+                glassAberrationPct = i("glassAberrationPct", d.glassAberrationPct).coerceIn(0, 100),
                 yOffsetDp = i("yOffsetDp", d.yOffsetDp), xOffsetDp = i("xOffsetDp", d.xOffsetDp).coerceIn(-150, 150),
                 amoledBorder = b("amoledBorder", d.amoledBorder),
                 showVisualizer = b("showVisualizer", d.showVisualizer), realtimeVisualizer = b("realtimeVisualizer", d.realtimeVisualizer),

@@ -100,7 +100,8 @@ class MainActivity : Activity() {
             widthTrimDp = prefs.getInt("widthTrimDp", 0), cardWidthDp = prefs.getInt("cardWidthDp", 330), tapExpands = prefs.getBoolean("tapExpands", true), maxActivities = prefs.getInt("maxActivities", 3),
             xOffsetDp = prefs.getInt("xOffsetDp", 0), amoledBorder = prefs.getBoolean("amoledBorder", false), showVisualizer = prefs.getBoolean("showVisualizer", true), realtimeVisualizer = prefs.getBoolean("realtimeVisualizer", false), visualizerDp = prefs.getInt("visualizerDp", 22), visualizerTopPadDp = prefs.getInt("visualizerTopPadDp", 0), stackIcons = prefs.getBoolean("stackIcons", false), bubbleOverlap = prefs.getBoolean("bubbleOverlap", false),
             bubbleSizeDp = prefs.getInt("bubbleSizeDp", 0), bubbleXOffsetDp = prefs.getInt("bubbleXOffsetDp", 0), bubbleYOffsetDp = prefs.getInt("bubbleYOffsetDp", 0),
-            bubbleExtraWDp = prefs.getInt("bubbleExtraWDp", 0), bubbleExtraHDp = prefs.getInt("bubbleExtraHDp", 0))
+            bubbleExtraWDp = prefs.getInt("bubbleExtraWDp", 0), bubbleExtraHDp = prefs.getInt("bubbleExtraHDp", 0),
+            glassBlurDp = prefs.getInt("glassBlurDp", 12), glassRefrHeightPct = prefs.getInt("glassRefrHeightPct", 20), glassRefrAmountPct = prefs.getInt("glassRefrAmountPct", 20), glassAberrationPct = prefs.getInt("glassAberrationPct", 0))
         preview.setGeometry(dp(30), dp(36), sw)
         box.addView(preview, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(210)).apply { topMargin = dp(12) })
         root.addView(box, LinearLayout.LayoutParams(-1, dp(240)))
@@ -146,6 +147,10 @@ class MainActivity : Activity() {
         root.addView(section("STYLE"))
         root.addView(styleRow())
         root.addView(sliderRow("Glass opacity (Liquid / Frost only)", "glassTintPct", 10, 100, 55, "%"))
+        root.addView(sliderRow("Liquid glass: blur radius (Android 13+)", "glassBlurDp", 0, 32, 12, "dp") { preview.config = preview.config.copy(glassBlurDp = it) })
+        root.addView(sliderRow("Liquid glass: refraction depth", "glassRefrHeightPct", 0, 100, 20, "%") { preview.config = preview.config.copy(glassRefrHeightPct = it) })
+        root.addView(sliderRow("Liquid glass: refraction amount", "glassRefrAmountPct", 0, 100, 20, "%") { preview.config = preview.config.copy(glassRefrAmountPct = it) })
+        root.addView(sliderRow("Liquid glass: chromatic aberration", "glassAberrationPct", 0, 100, 0, "%") { preview.config = preview.config.copy(glassAberrationPct = it) })
         root.addView(switchRow("AMOLED border", "amoledBorder", false))
 
         root.addView(section("VISUALIZER"))
@@ -313,7 +318,7 @@ class MainActivity : Activity() {
         prefs.edit().apply { when (v) { is Boolean -> putBoolean(key, v); is Int -> putInt(key, v); is Float -> putFloat(key, v) } }.apply()
         contentResolver.notifyChange(Uri.parse("content://${IslandConfig.AUTHORITY}/config"), null)   // wakes the SystemUI module
         val cfg = IslandConfig.load(this)
-        preview.config = IslandConfig(enabled = true, islandStyle = cfg.islandStyle, glassTintPct = cfg.glassTintPct, blur = cfg.blur, haptics = cfg.haptics, animSpeed = cfg.animSpeed, widthTrimDp = cfg.widthTrimDp, cardWidthDp = cfg.cardWidthDp, tapExpands = cfg.tapExpands, xOffsetDp = cfg.xOffsetDp, amoledBorder = cfg.amoledBorder, showVisualizer = cfg.showVisualizer, realtimeVisualizer = cfg.realtimeVisualizer, visualizerDp = cfg.visualizerDp, visualizerTopPadDp = cfg.visualizerTopPadDp, stackIcons = cfg.stackIcons, bubbleSizeDp = cfg.bubbleSizeDp, bubbleXOffsetDp = cfg.bubbleXOffsetDp, bubbleYOffsetDp = cfg.bubbleYOffsetDp, bubbleExtraWDp = cfg.bubbleExtraWDp, bubbleExtraHDp = cfg.bubbleExtraHDp, bubbleOverlap = cfg.bubbleOverlap)
+        preview.config = IslandConfig(enabled = true, islandStyle = cfg.islandStyle, glassTintPct = cfg.glassTintPct, glassBlurDp = cfg.glassBlurDp, glassRefrHeightPct = cfg.glassRefrHeightPct, glassRefrAmountPct = cfg.glassRefrAmountPct, glassAberrationPct = cfg.glassAberrationPct, blur = cfg.blur, haptics = cfg.haptics, animSpeed = cfg.animSpeed, widthTrimDp = cfg.widthTrimDp, cardWidthDp = cfg.cardWidthDp, tapExpands = cfg.tapExpands, xOffsetDp = cfg.xOffsetDp, amoledBorder = cfg.amoledBorder, showVisualizer = cfg.showVisualizer, realtimeVisualizer = cfg.realtimeVisualizer, visualizerDp = cfg.visualizerDp, visualizerTopPadDp = cfg.visualizerTopPadDp, stackIcons = cfg.stackIcons, bubbleSizeDp = cfg.bubbleSizeDp, bubbleXOffsetDp = cfg.bubbleXOffsetDp, bubbleYOffsetDp = cfg.bubbleYOffsetDp, bubbleExtraWDp = cfg.bubbleExtraWDp, bubbleExtraHDp = cfg.bubbleExtraHDp, bubbleOverlap = cfg.bubbleOverlap)
         preview.setGeometry(dp(30), dp(36), resources.displayMetrics.widthPixels)
     }
 
