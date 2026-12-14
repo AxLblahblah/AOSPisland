@@ -82,7 +82,7 @@ class MainActivity : Activity() {
         val sw = resources.displayMetrics.widthPixels
         preview.config = IslandConfig(enabled = true, islandStyle = prefs.getInt("islandStyle", 0), glassTintPct = prefs.getInt("glassTintPct", 55), blur = prefs.getBoolean("blur", true), haptics = prefs.getBoolean("haptics", true), animSpeed = prefs.getFloat("animSpeed", 1f),
             widthTrimDp = prefs.getInt("widthTrimDp", 0), cardWidthDp = prefs.getInt("cardWidthDp", 330), tapExpands = prefs.getBoolean("tapExpands", true), maxActivities = prefs.getInt("maxActivities", 3),
-            xOffsetDp = prefs.getInt("xOffsetDp", 0), amoledBorder = prefs.getBoolean("amoledBorder", false), showVisualizer = prefs.getBoolean("showVisualizer", true), realtimeVisualizer = prefs.getBoolean("realtimeVisualizer", false), visualizerDp = prefs.getInt("visualizerDp", 22), visualizerTopPadDp = prefs.getInt("visualizerTopPadDp", 0), stackIcons = prefs.getBoolean("stackIcons", false),
+            xOffsetDp = prefs.getInt("xOffsetDp", 0), amoledBorder = prefs.getBoolean("amoledBorder", false), showVisualizer = prefs.getBoolean("showVisualizer", true), realtimeVisualizer = prefs.getBoolean("realtimeVisualizer", false), visualizerDp = prefs.getInt("visualizerDp", 22), visualizerTopPadDp = prefs.getInt("visualizerTopPadDp", 0), stackIcons = prefs.getBoolean("stackIcons", false), bubbleOverlap = prefs.getBoolean("bubbleOverlap", false),
             bubbleSizeDp = prefs.getInt("bubbleSizeDp", 0), bubbleXOffsetDp = prefs.getInt("bubbleXOffsetDp", 0), bubbleYOffsetDp = prefs.getInt("bubbleYOffsetDp", 0),
             bubbleExtraWDp = prefs.getInt("bubbleExtraWDp", 0), bubbleExtraHDp = prefs.getInt("bubbleExtraHDp", 0))
         preview.setGeometry(dp(30), dp(36), sw)
@@ -120,6 +120,7 @@ class MainActivity : Activity() {
         root.addView(sliderRow("Bubble vertical offset", "bubbleYOffsetDp", -60, 60, 0, "dp") { preview.config = preview.config.copy(bubbleYOffsetDp = it) })
         root.addView(sliderRow("Bubble extra width", "bubbleExtraWDp", -60, 120, 0, "dp") { preview.config = preview.config.copy(bubbleExtraWDp = it) })
         root.addView(sliderRow("Bubble extra height", "bubbleExtraHDp", -60, 120, 0, "dp") { preview.config = preview.config.copy(bubbleExtraHDp = it) })
+        root.addView(switchRow("Bubbles overlap each other (nearest on top)", "bubbleOverlap", false) { preview.config = preview.config.copy(bubbleOverlap = it) })
         root.addView(section("STYLE"))
         root.addView(styleRow())
         root.addView(sliderRow("Glass opacity (Liquid / Frost only)", "glassTintPct", 10, 100, 55, "%"))
@@ -141,6 +142,7 @@ class MainActivity : Activity() {
         root.addView(sliderRow("Vertical offset", "yOffsetDp", -20, 40, 0, "dp"))
         root.addView(sliderRow("Top clearance (room above the island)", "topClearanceDp", 0, 100, 0, "dp"))
         root.addView(sliderRow("Horizontal offset", "xOffsetDp", -150, 150, 0, "dp"))
+        root.addView(switchRow("Slide the island away when it touches the clock", "dodgeClock", false))
         root.addView(sliderRow("Extra width", "widthTrimDp", -150, 60, 0, "dp"))
         root.addView(sliderRow("Extra height", "heightTrimDp", -60, 30, 0, "dp"))
         root.addView(sliderRow("Expanded card width", "cardWidthDp", 160, 500, 330, "dp"))
@@ -287,7 +289,7 @@ class MainActivity : Activity() {
         prefs.edit().apply { when (v) { is Boolean -> putBoolean(key, v); is Int -> putInt(key, v); is Float -> putFloat(key, v) } }.apply()
         contentResolver.notifyChange(Uri.parse("content://${IslandConfig.AUTHORITY}/config"), null)   // wakes the SystemUI module
         val cfg = IslandConfig.load(this)
-        preview.config = IslandConfig(enabled = true, islandStyle = cfg.islandStyle, glassTintPct = cfg.glassTintPct, blur = cfg.blur, haptics = cfg.haptics, animSpeed = cfg.animSpeed, widthTrimDp = cfg.widthTrimDp, cardWidthDp = cfg.cardWidthDp, tapExpands = cfg.tapExpands, xOffsetDp = cfg.xOffsetDp, amoledBorder = cfg.amoledBorder, showVisualizer = cfg.showVisualizer, realtimeVisualizer = cfg.realtimeVisualizer, visualizerDp = cfg.visualizerDp, visualizerTopPadDp = cfg.visualizerTopPadDp, stackIcons = cfg.stackIcons, bubbleSizeDp = cfg.bubbleSizeDp, bubbleXOffsetDp = cfg.bubbleXOffsetDp, bubbleYOffsetDp = cfg.bubbleYOffsetDp, bubbleExtraWDp = cfg.bubbleExtraWDp, bubbleExtraHDp = cfg.bubbleExtraHDp)
+        preview.config = IslandConfig(enabled = true, islandStyle = cfg.islandStyle, glassTintPct = cfg.glassTintPct, blur = cfg.blur, haptics = cfg.haptics, animSpeed = cfg.animSpeed, widthTrimDp = cfg.widthTrimDp, cardWidthDp = cfg.cardWidthDp, tapExpands = cfg.tapExpands, xOffsetDp = cfg.xOffsetDp, amoledBorder = cfg.amoledBorder, showVisualizer = cfg.showVisualizer, realtimeVisualizer = cfg.realtimeVisualizer, visualizerDp = cfg.visualizerDp, visualizerTopPadDp = cfg.visualizerTopPadDp, stackIcons = cfg.stackIcons, bubbleSizeDp = cfg.bubbleSizeDp, bubbleXOffsetDp = cfg.bubbleXOffsetDp, bubbleYOffsetDp = cfg.bubbleYOffsetDp, bubbleExtraWDp = cfg.bubbleExtraWDp, bubbleExtraHDp = cfg.bubbleExtraHDp, bubbleOverlap = cfg.bubbleOverlap)
         preview.setGeometry(dp(30), dp(36), resources.displayMetrics.widthPixels)
     }
 
