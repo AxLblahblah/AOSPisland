@@ -66,7 +66,7 @@ class IslandView(context: Context) : ViewGroup(context) {
             if (old.bubbleSizeDp != v.bubbleSizeDp || old.bubbleExtraWDp != v.bubbleExtraWDp || old.bubbleExtraHDp != v.bubbleExtraHDp) requestLayout()   // the bubbles' measured glyph size follows the geometry
             if (old.topClearanceDp != v.topClearanceDp) { requestLayout(); sTop.snap(sTop.target) }   // the window moves instantly; the pill must not lag behind or it shows cut
             // feature switched off: never stay hidden (runs after the applyTargets above, so re-apply explicitly)
-            if (fullscreenHidden && !v.hideInFullscreen) { fullscreenHidden = false; fsRecheckQueued = false; removeCallbacks(fsRecheck); applyTargets() }
+            if (fullscreenHidden && !v.hideInFullscreen) { fullscreenHidden = false; fsHiddenStreak = 0; fsVisStreak = 0; applyTargets() }
             retintSurface(false)
             invalidate()
         }
@@ -101,15 +101,36 @@ class IslandView(context: Context) : ViewGroup(context) {
     private var fullscreenHidden = false
     /** Uptime of the last window resize we asked for ourselves; insets arriving just after are suspect. */
     private var lastSelfResizeAt = 0L
-    /** Fullscreen-hide bookkeeping: deferred re-check, when we hid, and how many consecutive polls saw the bar back. */
-    private var fsRecheckQueued = false
-    private var fsHiddenAt = 0L
+    /** Fullscreen-hide bookkeeping: consecutive agreeing reads in each direction, and when we hid. */
+    private var fsHiddenStreak = 0
     private var fsVisStreak = 0
-    private val fsRecheck = Runnable {
-        fsRecheckQueued = false
-        if (!config.hideInFullscreen || !isAttachedToWindow) return@Runnable
-        val vis = rootWindowInsets?.isVisible(WindowInsets.Type.statusBars()) ?: true
-        if (!vis && !fullscreenHidden) { fsHiddenAt = SystemClock.uptimeMillis(); fullscreenHidden = true; applyTargets() }
+    private var fsHiddenAt = 0L
+
+    /**
+     * Fullscreen hide, poll-driven (no insets listener): every 300 ms read the status-bar visibility and only
+     * flip state after two consecutive agreeing reads — three while inside the suspect window right after a
+     * resize of our own window, which some ROMs misreport in the extra insets dispatch the resize causes.
+     * Polling means a verdict is never LOST: if a real fullscreen hide races one of our resizes, the following
+     * polls still see it and hide as soon as the suspect window passes. requestApplyInsets() during the suspect
+     * window forces a fresh dispatch so a stale cached verdict cannot stick.
+     */
+    private val fsPoller = object : Runnable {
+        override fun run() {
+            if (!isAttachedToWindow) return
+            if (Build.VERSION.SDK_INT >= 30 && config.hideInFullscreen) {
+                val suspect = SystemClock.uptimeMillis() - lastSelfResizeAt < 900
+                if (suspect) try { requestApplyInsets() } catch (_: Throwable) { }
+                val vis = rootWindowInsets?.isVisible(WindowInsets.Type.statusBars()) ?: true
+                if (vis) { fsVisStreak++; fsHiddenStreak = 0 } else { fsHiddenStreak++; fsVisStreak = 0 }
+                if (!fullscreenHidden && !suspect && fsHiddenStreak >= 2) {
+                    fsHiddenAt = SystemClock.uptimeMillis(); fullscreenHidden = true; applyTargets()
+                }
+                if (fullscreenHidden && fsVisStreak >= 2 && SystemClock.uptimeMillis() - fsHiddenAt > 700) {
+                    fullscreenHidden = false; applyTargets()
+                }
+            } else { fsHiddenStreak = 0; fsVisStreak = 0 }
+            postDelayed(this, 300)
+        }
     }
 
     // ---- children ----
@@ -311,23 +332,6 @@ class IslandView(context: Context) : ViewGroup(context) {
         addView(lead); addView(trail); bubbles.asReversed().forEach { addView(it) }   // farthest first, so the nearest bubble sits on top when they overlap
         visibility = INVISIBLE
         configureSprings()
-        setOnApplyWindowInsetsListener { v, insets ->
-            if (Build.VERSION.SDK_INT >= 30 && config.hideInFullscreen) {
-                val hidden = !insets.isVisible(WindowInsets.Type.statusBars())
-                // A resize of our own window (tap-to-expand, collapse, notification swap) triggers an extra insets
-                // dispatch that some ROMs misreport as "status bar hidden". Don't DISCARD a verdict that races a
-                // self-resize (that also swallowed real fullscreen hides) — defer it and re-confirm from
-                // rootWindowInsets a moment later. Only a genuinely hidden status bar survives that re-check.
-                val freshResize = SystemClock.uptimeMillis() - lastSelfResizeAt < 800
-                if (!hidden) {
-                    if (fsRecheckQueued) { removeCallbacks(fsRecheck); fsRecheckQueued = false }
-                    if (fullscreenHidden) { fullscreenHidden = false; applyTargets() }
-                } else if (freshResize) {
-                    if (!fsRecheckQueued) { fsRecheckQueued = true; postDelayed(fsRecheck, 900) }
-                } else if (!fullscreenHidden) { fsHiddenAt = SystemClock.uptimeMillis(); fullscreenHidden = true; applyTargets() }
-            }
-            v.onApplyWindowInsets(insets)
-        }
     }
 
     // =====================================================================================================
@@ -615,6 +619,15 @@ class IslandView(context: Context) : ViewGroup(context) {
             cx += (fan - cx) * dk
         }
         val ov = sOv.value.coerceIn(0f, 1f)
+        // "under the island" toggle: bubbles slide underneath the pill's left edge, the first one keeping about
+        // half of its width visible; each further bubble peeks out a little less. The pill surface draws over
+        // them (negative z), so they genuinely sit UNDER the island.
+        if (config.bubbleOverlap && ov > 0.001f) {
+            val pillLeft = pillCx - max(sW.value, bubbleBaseW()) / 2f
+            val peek = (bubbleW() * 0.5f - i * bubbleW() * 0.16f).coerceAtLeast(bubbleW() * 0.1f)
+            val tucked = pillLeft + bubbleW() / 2f - peek
+            cx += (tucked - cx) * ov * (1f - dk)
+        }
         if (!config.stackIcons || ov <= 0.001f) return cx + bubbleXd()
         val peek = (dpf(12f) - i * dpf(5f)).coerceAtLeast(dpf(2f))
         val tucked = pillCx - max(sW.value, bubbleBaseW()) / 2f + bubbleW() / 2f - peek
@@ -632,15 +645,6 @@ class IslandView(context: Context) : ViewGroup(context) {
             val now = SystemClock.elapsedRealtime()
             if (p.hasChrono && p.kind != Kind.CALL) trail.setText(chronoText(p, now), legible(p.accent))
             if (sP.value > 0.02f) card?.tick(p, now)
-            // safety net for the fullscreen hide: recover only after the status bar has been reported visible on
-            // two consecutive polls (a single stale read right after hiding must not flap the island back)
-            if (config.hideInFullscreen && fullscreenHidden) {
-                val vis = rootWindowInsets?.isVisible(WindowInsets.Type.statusBars()) ?: true
-                fsVisStreak = if (vis) fsVisStreak + 1 else 0
-                if (fsVisStreak >= 2 && SystemClock.uptimeMillis() - fsHiddenAt > 1500) {
-                    fullscreenHidden = false; fsVisStreak = 0; applyTargets()
-                }
-            } else fsVisStreak = 0
             if (primary != null) updateDodgeTarget()
             postDelayed(this, 500)
         }
@@ -688,7 +692,7 @@ class IslandView(context: Context) : ViewGroup(context) {
         }
         // the secondary bubble is only shown next to the compact pill; it fades out while the card is open
         sBs.forEachIndexed { i, sp -> sp.target = if (i < extras.size && !hidden && !expanded) 1f else 0f }
-        sOv.target = if (extras.size > BUBBLES_BEFORE_STACK || (config.stackIcons && extras.isNotEmpty())) 1f else 0f
+        sOv.target = if (extras.size > BUBBLES_BEFORE_STACK || ((config.stackIcons || config.bubbleOverlap) && extras.isNotEmpty())) 1f else 0f
         if (expanded && deck) deck = false   // opening the card spreads the deck back out
         sDk.target = if (deck && !hidden && !expanded && extras.isNotEmpty()) 1f else 0f
         updateDodgeTarget()   // the compact pill may need to slide away from the status-bar clock
@@ -1069,6 +1073,6 @@ class IslandView(context: Context) : ViewGroup(context) {
         if (config.haptics) performHapticFeedback(kind, HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING)
     }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); refreshMonet(); requestApplyInsets(); scheduleTick() }
-    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(ticker); removeCallbacks(longPress); running = false }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); refreshMonet(); requestApplyInsets(); scheduleTick(); removeCallbacks(fsPoller); post(fsPoller) }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); removeCallbacks(ticker); removeCallbacks(fsPoller); removeCallbacks(longPress); running = false }
 }

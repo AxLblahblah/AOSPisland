@@ -120,7 +120,7 @@ class MainActivity : Activity() {
         root.addView(sliderRow("Bubble vertical offset", "bubbleYOffsetDp", -60, 60, 0, "dp") { preview.config = preview.config.copy(bubbleYOffsetDp = it) })
         root.addView(sliderRow("Bubble extra width", "bubbleExtraWDp", -60, 120, 0, "dp") { preview.config = preview.config.copy(bubbleExtraWDp = it) })
         root.addView(sliderRow("Bubble extra height", "bubbleExtraHDp", -60, 120, 0, "dp") { preview.config = preview.config.copy(bubbleExtraHDp = it) })
-        root.addView(switchRow("Bubbles overlap each other (nearest on top)", "bubbleOverlap", false) { preview.config = preview.config.copy(bubbleOverlap = it) })
+        root.addView(switchRow("Tuck bubbles under the island", "bubbleOverlap", false) { preview.config = preview.config.copy(bubbleOverlap = it) })
         root.addView(section("STYLE"))
         root.addView(styleRow())
         root.addView(sliderRow("Glass opacity (Liquid / Frost only)", "glassTintPct", 10, 100, 55, "%"))
