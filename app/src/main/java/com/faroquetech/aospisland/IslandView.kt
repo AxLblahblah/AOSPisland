@@ -48,6 +48,8 @@ class IslandView(context: Context) : ViewGroup(context) {
     var onAutoExpandDebug: ((String) -> Unit)? = null
     /** The host makes the island window focusable while a card text field is being typed in (keyboard), and not focusable again after. */
     var onInputMode: ((Boolean) -> Unit)? = null
+    /** Real status-bar clock right edge in screen x, measured by the SystemUI host; -1 = unknown (use the estimate). */
+    var realClockRight: Int = -1
     private var inputMode = false
     private fun endInput() { if (inputMode) (card as? LiveCard)?.endTyping() }
 
@@ -569,7 +571,9 @@ class IslandView(context: Context) : ViewGroup(context) {
         val want = if (!active) 0f else {
             val baseOff = cappedPillOffsetPx()
             val pillLeft = (anchorX + baseOff).toFloat() - compactW / 2f
-            val shift = clockRightPx() + dp(1) - pillLeft   // move only when the clock actually touches the island
+            // prefer the REAL clock view's position measured by the SystemUI host; estimate only as fallback
+            val clockRight = if (realClockRight >= 0) realClockRight.toFloat() else clockRightPx()
+            val shift = clockRight + dp(1) - pillLeft   // move only when the clock actually touches the island
             // never push the pill's right edge off screen
             val room = (screenW - anchorX - baseOff - compactW / 2f - dp(8)).coerceAtLeast(0f)
             shift.coerceIn(0f, room)

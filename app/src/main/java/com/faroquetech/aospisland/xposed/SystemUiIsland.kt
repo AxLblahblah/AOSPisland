@@ -148,6 +148,28 @@ object SystemUiIsland {
             vizProbe = probe
             main.postDelayed(probe, 2500)
         }
+        // clock dodge: feed the island the REAL status-bar clock position every second (falls back to the
+        // text-width estimate when the clock view can't be found, e.g. overlay mode)
+        clockPump?.let { main.removeCallbacks(it) }
+        clockPump = null
+        if (cfg.dodgeClock && want) {
+            val pump = object : Runnable {
+                override fun run() {
+                    try {
+                        val cv = clockView?.get()
+                        val view = runtime?.window?.view
+                        if (cv != null && view != null) {
+                            view.realClockRight = if (cv.visibility == View.VISIBLE && cv.isShown && cv.width > 0) {
+                                val loc = IntArray(2); cv.getLocationOnScreen(loc); loc[0] + cv.width
+                            } else -1
+                        }
+                    } catch (ignored: Throwable) { }
+                    main.postDelayed(this, 1000)
+                }
+            }
+            clockPump = pump
+            main.postDelayed(pump, 1500)
+        }
     }
 
     /** SystemUI's own NotificationListenerService already receives every notification; just observe it. */
@@ -640,6 +662,9 @@ object SystemUiIsland {
     /** Re-applies the hide / restore decision to every chip view seen so far (called when the island's call / record state changes). */
     private var appRef: Application? = null
     private var barRoot: java.lang.ref.WeakReference<View>? = null
+    /** SystemUI's status-bar clock view (id "clock" or the Clock class), for the real clock-dodge measurement. */
+    private var clockView: java.lang.ref.WeakReference<View>? = null
+    private var clockPump: Runnable? = null
     private var lastDump = ""
     private var treeLogged = false
 
@@ -792,6 +817,10 @@ object SystemUiIsland {
                 override fun afterHookedMethod(p: MethodHookParam) {
                     val v = p.thisObject as? View ?: return
                     if (v.javaClass.name.endsWith("PhoneStatusBarView") || v.javaClass.name.endsWith("StatusBarRootView")) barRoot = java.lang.ref.WeakReference(v)
+                    try {
+                        val idName = if (v.id != View.NO_ID) v.resources.getResourceEntryName(v.id) else ""
+                        if (idName == "clock" || v.javaClass.name.endsWith(".Clock")) clockView = java.lang.ref.WeakReference(v)
+                    } catch (ignored: Throwable) { }
                     if (btHideOn() && isBluetoothStatusIcon(v)) {
                         btIconViews.add(v); synchronized(btWantedVis) { if (btWantedVis[v] == null) btWantedVis[v] = v.visibility }
                         if (v.visibility != View.GONE) setVis(v, View.GONE)
