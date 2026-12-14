@@ -677,9 +677,13 @@ class SystemEventsSource(private val ctx: Context, private val controller: Islan
         rotationObserver?.let { try { ctx.contentResolver.unregisterContentObserver(it) } catch (ignored: Throwable) { } }
         rotationObserver = null
         try {
-            if (Build.VERSION.SDK_INT >= 31) teleCb?.let { cb -> teleMgr?.unregisterTelephonyCallback(cb as TelephonyCallback) }
-            @Suppress("DEPRECATION")
-            else teleCb?.let { cb -> teleMgr?.listen(cb as android.telephony.PhoneStateListener, android.telephony.PhoneStateListener.LISTEN_NONE) }
+            val cb = teleCb
+            if (Build.VERSION.SDK_INT >= 31) {
+                if (cb != null) teleMgr?.unregisterTelephonyCallback(cb as TelephonyCallback)
+            } else if (cb != null) {
+                @Suppress("DEPRECATION")
+                teleMgr?.listen(cb as android.telephony.PhoneStateListener, android.telephony.PhoneStateListener.LISTEN_NONE)
+            }
         } catch (ignored: Throwable) { }
         teleCb = null; teleMgr = null
     }
@@ -691,19 +695,20 @@ class SystemEventsSource(private val ctx: Context, private val controller: Islan
         try {
             val aom = ctx.getSystemService(Context.APP_OPS_SERVICE) as android.app.AppOpsManager
             val cb = object : android.app.AppOpsManager.OnOpActiveChangedListener {
-                override fun onOpActiveChanged(op: Int, uid: Int, packageName: String, active: Boolean) {
-                    handler.post { onPrivacyOp(op, packageName, active) }
+                override fun onOpActiveChanged(op: String, uid: Int, packageName: String, active: Boolean) {
+                    val mic = op == android.app.AppOpsManager.OPSTR_RECORD_AUDIO
+                    if (!mic && op != android.app.AppOpsManager.OPSTR_CAMERA) return
+                    handler.post { onPrivacyOp(mic, packageName, active) }
                 }
             }
             aom.startWatchingActive(
-                intArrayOf(android.app.AppOpsManager.OP_RECORD_AUDIO, android.app.AppOpsManager.OP_CAMERA),
+                arrayOf(android.app.AppOpsManager.OPSTR_RECORD_AUDIO, android.app.AppOpsManager.OPSTR_CAMERA),
                 ctx.mainExecutor, cb)
             appOpsCb = cb
         } catch (ignored: Throwable) { }
     }
 
-    private fun onPrivacyOp(op: Int, pkg: String, active: Boolean) {
-        val mic = op == android.app.AppOpsManager.OP_RECORD_AUDIO
+    private fun onPrivacyOp(mic: Boolean, pkg: String, active: Boolean) {
         if (mic) {
             activeMic = active; micPkg = pkg; if (active) micSince = SystemClock.elapsedRealtime()
         } else {
