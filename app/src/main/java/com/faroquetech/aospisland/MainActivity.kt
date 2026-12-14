@@ -146,7 +146,7 @@ class MainActivity : Activity() {
         root.addView(sliderRow("Bubble extra height", "bubbleExtraHDp", -60, 120, 0, "dp") { preview.config = preview.config.copy(bubbleExtraHDp = it) })
         root.addView(switchRow("Tuck bubbles under the island", "bubbleOverlap", false) { preview.config = preview.config.copy(bubbleOverlap = it) })
         root.addView(switchRow("Stacked island: full-size island behind the pill", "stackedIsland", false) { preview.config = preview.config.copy(stackedIsland = it) })
-        root.addView(switchRow("Swipe down / up switches notifications (instead of expanding)", "stackedSwipeCycle", true) { preview.config = preview.config.copy(stackedSwipeCycle = it) })
+        root.addView(switchRow("Swipe down / up on the island switches notifications (instead of expanding)", "stackedSwipeCycle", true) { preview.config = preview.config.copy(stackedSwipeCycle = it) })
         root.addView(sliderRow("Stacked island size", "stackedSizeDp", -20, 40, 0, "dp") { preview.config = preview.config.copy(stackedSizeDp = it) })
         root.addView(sliderRow("Stacked island horizontal offset", "stackedXOffsetDp", -150, 150, 0, "dp") { preview.config = preview.config.copy(stackedXOffsetDp = it) })
         root.addView(sliderRow("Stacked island vertical offset (peek)", "stackedYOffsetDp", -60, 60, 0, "dp") { preview.config = preview.config.copy(stackedYOffsetDp = it) })
